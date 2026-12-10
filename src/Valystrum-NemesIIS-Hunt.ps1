@@ -64,6 +64,8 @@ $IocIPs = @(
     # Field Effect: payload / C2 hosts (incl. ones it cites from Sophos and other researchers)
     '149.104.111.71','179.43.175.22','45.248.9.172','45.86.68.64','132.243.175.158',
     '129.226.91.205','38.102.85.181','45.39.198.18',
+    # Field Effect update 7 (2026-12-10 17:34 UTC): exploit source seen in IIS logs, in-process X-Marker probe
+    '23.166.88.6',
     # Huntress IOC CSV (2026-12-10): miner / loader / webshell hosts
     '180.71.194.241','134.255.225.217','38.242.137.130','104.243.43.115','149.56.17.168','59.96.60.100',
     # Acronis TRU advisory (2026-12-10): Cobalt Strike C2, password stealer, implant and miner hosts

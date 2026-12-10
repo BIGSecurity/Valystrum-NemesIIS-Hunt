@@ -150,7 +150,7 @@ Describe 'Log and command patterns added in 1.1.0' {
         $Path | Should -Match $SuspPath
     }
     It 'knows the Huntress and Acronis hosts' {
-        foreach ($ip in '180.71.194.241', '134.255.225.217', '95.179.136.140', '144.31.6.10') { $IocIPs | Should -Contain $ip }
+        foreach ($ip in '23.166.88.6', '180.71.194.241', '134.255.225.217', '95.179.136.140', '144.31.6.10') { $IocIPs | Should -Contain $ip }
         'GET / 180.71.194.241 200' | Should -Match $IpRegex
     }
     It 'keeps researcher and legitimate domains out of the IoC list' {
