@@ -1,1 +1,167 @@
-# Valystrum-NemesIIS-Hunt
+# Valystrum NemesIIS Hunt
+
+Read-only PowerShell hunt script for **CVE-2026-142748 ("NemesIIS")**, the pre-authentication
+remote code execution vulnerability in classic ASP.NET on the .NET Framework, reachable through IIS.
+
+The script checks a Windows IIS server for signs of exploitation, persistence, data exfiltration
+and stolen ASP.NET machine keys, using indicators published by Field Effect, Rapid7 and Tenable
+(December 9–10, 2026). It changes nothing on the server. Its only output is a CSV report.
+
+[![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+Open source under the MIT License. Contributions are welcome, especially new indicators:
+see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+---
+
+## About the vulnerability
+
+| | |
+|---|---|
+| CVE | CVE-2026-142748 ("NemesIIS") |
+| Severity | CVSS 9.8, CWE-94 (code injection) |
+| Affected | Classic ASP.NET on .NET Framework 3.5 and 4.6.2–4.8.1, via IIS (Windows Server 2012–2025, Windows 10/11). Also IIS-hosted products such as Exchange, SharePoint, WSUS, RD Web Access. |
+| Not affected | .NET 5+ / .NET Core / ASP.NET Core |
+| Fixed | .NET Framework security updates, December 8, 2026 |
+| Exploited | Yes. CISA KEV since December 9, 2026. Mass exploitation reported from December 9. |
+
+A single unauthenticated HTTP request can run code as the IIS application pool identity
+(`w3wp.exe`). Observed follow-on activity includes web shells, ASP.NET machine-key theft,
+credential and cloud-token harvesting, Cobalt Strike, the TDGate RAT, cryptominers and
+attempted ransomware.
+
+**Patching does not remove an attacker who is already in, and does not invalidate stolen
+machine keys.** Patch, then hunt.
+
+## What it checks
+
+| Step | Area | Examples |
+|---|---|---|
+| 1 | Patch status | .NET Framework version, December 2026 fix KBs, `System.Web.dll` build |
+| 2 | Windows services | New services (7045/4697), services running from Temp/ProgramData, fake `svchost.exe`, unsigned binaries, hash matches |
+| 3 | Persistence | `WinComponent` / `WinUpdate` / `WinWatchdog` tasks, Run keys (incl. app pool hives), Startup folder, new local accounts |
+| 4 | Dropped files | `winsvc.exe`, `svc.exe`, `gp.exe`, `p.ps1`, `s.b64`, `o_xxxxxx.txt`, … in Temp, ProgramData, `C:\Users\Public` |
+| 5 | Web shells | `w<8 hex>.aspx`, `zz_probe.txt`, new/changed web files containing command-execution code, in every IIS site path |
+| 6 | IIS / HTTPERR logs | Attacker IPs, `%e2%80%9c`/`%e2%80%9d`, WinSxS `default.aspx`, `...` segments, cookieless-session URLs |
+| 7 | Event logs | Commands spawned by `w3wp.exe` (4688, Sysmon), PowerShell script blocks (4104), file audit (4663) |
+| 8 | Live state | Children of `w3wp.exe`, connections to IoC IPs, DNS cache, hosts file |
+| 9 | Exfiltration & stolen keys | Key dump files, harvesting commands, machine keys to rotate, ViewState forgery (1316), data returned to attacker IPs, staged files, outbound connections, BITS |
+
+The full indicator list with sources is in [docs/IOCS.md](docs/IOCS.md).
+
+## Requirements
+
+- Windows Server 2012 R2 or later (or Windows 10/11) with IIS
+- Windows PowerShell 5.1 or PowerShell 7, **64-bit**
+- Run **as Administrator** (Security log, other users' profiles, HKLM)
+
+Optional, but strongly improves coverage if it was enabled **before** the attack:
+process creation auditing with command line (4688), Sysmon, PowerShell script block logging (4104),
+IIS `sc-bytes` logging field, Windows Firewall logging.
+
+## Usage
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass -Force
+.\src\Valystrum-NemesIIS-Hunt.ps1
+```
+
+Options:
+
+```powershell
+# Hunt from an earlier date and write the report to C:\IR
+.\src\Valystrum-NemesIIS-Hunt.ps1 -Since '2026-12-01' -OutDir C:\IR
+```
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `-Since` | `2026-12-08` | Start of the hunt window |
+| `-OutDir` | current folder | Where the CSV report is written |
+
+To run it on several servers:
+
+```powershell
+$servers = 'web01','web02'
+Invoke-Command -ComputerName $servers -FilePath .\src\Valystrum-NemesIIS-Hunt.ps1 -ArgumentList '2026-12-08','C:\Windows\Temp'
+```
+
+## Output
+
+Findings are printed in colour and saved to
+`Valystrum-NemesIIS-Hunt_<SERVER>_<yyyyMMdd-HHmmss>.csv` with the columns
+`Severity, Check, Detail, Host, Tool`.
+
+| Severity | Meaning | Action |
+|---|---|---|
+| **High** | Matches a published indicator | Treat the server as compromised |
+| **Medium** | Suspicious, not a known indicator | Review manually |
+| **Info** | Context (versions, folders scanned, keys present) | None |
+
+The report never contains secret values, only which kind of secret was found and where.
+
+## If there are High findings
+
+1. **Isolate** the server. Preserve IIS and HTTPERR logs, `C:\Windows\Temp`,
+   `Temporary ASP.NET Files` and suspicious files **before** changing anything.
+2. **Patch**: install the December 2026 .NET Framework update *and* the December Windows
+   cumulative update (fixes the related HTTP.sys bug CVE-2026-145705, "IIS2Bleed"). Restart.
+3. **Rotate** all ASP.NET machine keys (`web.config`, root `web.config`, `machine.config`, and
+   `HKLM\SOFTWARE\Microsoft\ASP.NET\4.0.30319.0\AutoGenKeys`), connection strings and
+   service-account passwords. Invalidate existing sessions.
+4. **Investigate** credential use and lateral movement. If the server ran in AWS, Azure or GCP,
+   review the instance role / managed identity activity in the cloud audit logs.
+5. **Rebuild** from a known-good image if activity went beyond discovery commands.
+
+## Limitations
+
+- No High findings is **not** proof the server is clean. Some evidence only exists if
+  auditing was enabled beforehand, and code running inside `w3wp.exe` can read configuration and
+  keys without starting a process.
+- Indicators change quickly. Check the vendor sources and update `docs/IOCS.md` and the IoC
+  block at the top of the script.
+- The December 2026 fix KBs in the script cover Windows Server 2016–2025. For Windows 10/11 and
+  other combinations, check Microsoft's advisory.
+
+## Repository layout
+
+```
+src/Valystrum-NemesIIS-Hunt.ps1   the hunt script
+tests/Hunt.Tests.ps1              Pester tests (parsing, regexes, IIS log analysis)
+docs/IOCS.md                      indicators of compromise with sources
+.github/workflows/ci.yml          PSScriptAnalyzer + Pester on Windows
+CONTRIBUTING.md  CODE_OF_CONDUCT.md  CHANGELOG.md  SECURITY.md  LICENSE
+.github/ISSUE_TEMPLATE/           bug report, new IoC, feature request
+.github/pull_request_template.md
+```
+
+## Development
+
+```powershell
+Install-Module Pester -MinimumVersion 5.5 -Scope CurrentUser -Force
+Install-Module PSScriptAnalyzer -Scope CurrentUser -Force
+Invoke-ScriptAnalyzer -Path .\src -Settings .\PSScriptAnalyzerSettings.psd1
+Invoke-Pester .\tests -Output Detailed
+```
+
+## Contributing
+
+New indicators, detections and bug fixes are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md)
+first: every new IoC needs a public source, and pull requests must keep the script read-only.
+Report vulnerabilities in this tool privately, as described in [SECURITY.md](SECURITY.md).
+
+## Sources
+
+- Field Effect: [Mass exploitation of NemesIIS (CVE-2026-142748) against IIS servers](https://fieldeffect.com/blog/mass-exploitation-nemesiis-cve-2026-142748)
+- Rapid7: [NemesIIS (CVE-2026-142748): Critical Unauthenticated RCE in Microsoft .NET Framework](https://www.rapid7.com/blog/post/etr-nemesiis-cve-2026-142748-critical-unauthenticated-remote-code-execution-in-microsoft-net-framework/)
+- Tenable: [CVE-2026-142748 (NemesIIS) FAQ](https://www.tenable.com/blog/cve-2026-142748-nemesiis-faq-remote-code-execution-in-microsoft-iis-asp-net-framework)
+- Help Net Security: [Microsoft fixes NemesIIS](https://www.helpnetsecurity.com/2026/12/09/nemesiis-cve-2026-142748-december-2026-patch-tuesday/)
+- Microsoft Security Update Guide: CVE-2026-142748
+- CISA Known Exploited Vulnerabilities Catalog: CVE-2026-142748
+
+## License
+
+Copyright (c) 2026 Valystrum and contributors. Released under the [MIT License](LICENSE).
+
+Indicators in this repository come from public reporting by the vendors listed under Sources.
+The software comes with no warranty: no findings does not guarantee a system is clean.

@@ -1,0 +1,629 @@
+<#
+    Valystrum NemesIIS Hunt
+    Copyright (c) 2026 Valystrum and contributors. Licensed under the MIT License.
+
+.SYNOPSIS
+    Valystrum NemesIIS Hunt - read-only hunt for CVE-2026-142748 ("NemesIIS") exploitation on a Windows IIS server.
+
+.DESCRIPTION
+    Checks patch status, Windows services, scheduled tasks, Run keys, Startup folder,
+    dropped files, web shells, IIS/HTTPERR logs, event logs (Security, System, Sysmon,
+    PowerShell, Task Scheduler), live processes, network connections and DNS cache
+    against indicators published by Field Effect, Rapid7 and Tenable (Dec 9-10, 2026).
+    Step 9 checks for data exfiltration and stolen ASP.NET machine keys / secrets.
+
+    The script changes NOTHING on the system. Its only write is the CSV report.
+
+.PARAMETER Since
+    Start of the hunt window. Default 2026-12-08 (patch release; exploitation began Dec 9).
+
+.PARAMETER OutDir
+    Folder for the CSV report. Default: current folder.
+
+.EXAMPLE
+    # Elevated 64-bit Windows PowerShell:
+    Set-ExecutionPolicy -Scope Process Bypass -Force
+    .\Valystrum-NemesIIS-Hunt.ps1
+    .\Valystrum-NemesIIS-Hunt.ps1 -Since '2026-12-01' -OutDir C:\IR
+
+.NOTES
+    Product:   Valystrum NemesIIS Hunt
+    Version:   1.0.0
+    Copyright: (c) 2026 Valystrum and contributors
+    License:   MIT (see LICENSE)
+    Project:   valystrum-nemesiis-hunt - contributions welcome, see CONTRIBUTING.md
+    IoC sources: Field Effect, Rapid7, Tenable public reporting.
+    NEMESIIS-HUNT-SELF  (marker: lets the script ignore its own PowerShell script-block log entries)
+    Severity: High = matches a published IoC, investigate as a compromise.
+              Medium = suspicious, needs review.  Info = context.
+    No hits does not prove the server is clean: some evidence only exists if auditing
+    (4688 with command line, 4663, PowerShell script block logging, Sysmon) was enabled.
+#>
+[CmdletBinding()]
+param(
+    [datetime]$Since = [datetime]'2026-12-08',
+    [string]$OutDir = (Get-Location).Path
+)
+
+$ErrorActionPreference = 'Continue'
+$ScriptStart = Get-Date
+
+# ----------------------------------------------------------------- prerequisites
+$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $isAdmin) { Write-Warning 'Not running elevated: Security log, other users'' files and some registry keys will be skipped. Re-run as Administrator.' }
+if (-not [Environment]::Is64BitProcess -and [Environment]::Is64BitOperatingSystem) { Write-Warning '32-bit PowerShell: System32 paths are redirected. Re-run in 64-bit PowerShell.' }
+
+# ----------------------------------------------------------------- IoCs (refanged)
+$IocIPs = @(
+    # Rapid7: exploitation source IPs
+    '38.107.226.234','23.166.88.228','68.168.29.23','67.220.7.79','23.166.88.28','38.114.120.119',
+    '38.91.106.108','38.75.137.171','68.168.29.21','23.166.88.129','169.197.142.15','67.220.73.34',
+    '38.143.66.60','67.220.85.202','68.164.5.119','38.91.107.112',
+    # Rapid7: Cobalt Strike C2
+    '38.33.137.165',
+    # Field Effect: payload / C2 hosts (incl. ones it cites from Sophos and other researchers)
+    '149.104.111.71','179.43.175.22','45.248.9.172','45.86.68.64','132.243.175.158',
+    '129.226.91.205','38.102.85.181','45.39.198.18'
+)
+$IocDomains = @(
+    '179.43.175.22.nip.io','filebin.net','td-pool-01.f1push-eino.workers.dev','gulf.moneroocean.stream',
+    'moneroocean.stream','888317.xyz','kaquanhao.oss-cn-hongkong.aliyuncs.com','c05.45-39-198-18.sslip.io'
+)
+$IocHashes = @{
+    '49802358d111c1e28a9919f50cc3e42f146381ec27bf3135c32035866ff3f377' = 'Wmdrb - Cobalt Strike loader (Rapid7)'
+    '92e0ef107b8f1091b57d552075417d246cb2ece5abef48c85da58d63c4bb7bbd' = 'Variant D loader script (Field Effect)'
+    'f004643fe2538eae4051661e0a567498d46c81c934bf0e0a8ea2ed454e39cc41' = 'nw.exe - TDGate RAT / miner (Field Effect)'
+    '848b00a1917641c94c516f7df6f76cd15430067227fdcb8dbefb75645c8f2259' = 'cve.exe (Field Effect)'
+    '64e12790ce9c2034a88f5ab07bbce5ff7f44a0709e06b908a52df239b0ab8cdb' = 'WINMM.dll - side-loaded payload (Field Effect)'
+    '9783cdd475c54ec21a035b5035c80329fa14be830c71c7c133de06ed98ad86d8' = 'zoom.exe used for DLL side-loading (legit signed binary; suspicious outside Zoom install)'
+    'a976f0d51770b827dc18a34203d5553d09c95834183e8a614b648ce5f8963e01' = 'config_oegzvp.tmp - encrypted payload (Field Effect)'
+}
+# December 8, 2026 .NET Framework fixes for Windows Server (Rapid7 table). Windows 10/11: see Microsoft's advisory.
+$FixKBs = @{
+    'KB5134786' = 'Server 2016 / Win10 1607, .NET 3.5 + 4.6.2-4.7.2 (in cumulative update)'
+    'KB5137295' = 'Server 2016, .NET 4.8'
+    'KB5137290' = 'Server 2019, .NET 3.5 + 4.7.2'
+    'KB5137289' = 'Server 2019, .NET 3.5 + 4.8'
+    'KB5137287' = 'Server 2022, .NET 3.5 + 4.8'
+    'KB5137284' = 'Server 2022, .NET 3.5 + 4.8.1'
+    'KB5137282' = 'Server 2025, .NET 3.5 + 4.8.1'
+}
+
+$IpRegex     = '(?<![\d.])(' + (($IocIPs | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')(?![\d.])'
+$DomainRegex = '(' + (($IocDomains | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')'
+
+# Command-line / script content seen in exploitation (Field Effect, Rapid7, Sophos via Field Effect)
+$CmdRegex = @(
+    'NEMESIIS', 'ENDNMSS', 'echo RCE:', 'ARTEX-P5-', 'AutoGenKeys', 'c:"?machineKey', 'zz_probe',
+    'set /p=', 'certutil(\.exe)?["]?\s+.*-(decode|urlcache)', 'DownloadString', 'iex\s*\(\s*irm',
+    '-f\s*\[char\]47', 'findstr\s+/i\s+"?physicalPath', '@@[0-9a-fA-F]{10}:\d+:[BE]@@',
+    'echo HG[0-9a-fA-F]{8}', 'echo NMT\d', 'hdbnljaf', 'filebin', '169\.254\.169\.254',
+    'metadata\.google\.internal', 'wlan show profiles', 'avkiller', 'winsvc\.exe', 'svchost\.exe"?\s+--(bypass|nosb)',
+    'AGHelper', 'nm-helper', 'v8agent', 'Swagger/(Display|Define)/ver2', 'AWS_ACCESS_KEY_ID', 'DATABASE_URL'
+) -join '|'
+$CmdRegex = "$CmdRegex|$IpRegex|$DomainRegex"
+$SelfRx = 'NemesIIS-Hunt|Hunt-NemesIIS'   # this script's own file name; never report it
+
+# Paths where legitimate services/tasks rarely live
+$SuspPath = '\\Windows\\Temp\\|\\AppData\\Local\\Temp\\|\\ProgramData\\[^\\]+\.exe|\\Users\\Public\\|\\inetpub\\|winsvc\.exe|nm-helper|\\gp\.exe|\\svc\.exe|iis2\.exe|AGHelper|powershell(\.exe)?["]?\s+.*-(enc|e |encodedcommand|w hidden|windowstyle hidden)|certutil|mshta|-EncodedCommand'
+
+# ----------------------------------------------------------------- helpers
+$Findings = New-Object System.Collections.Generic.List[object]
+function Add-Finding {
+    param([string]$Check, [ValidateSet('High','Medium','Info')][string]$Severity, [string]$Detail)
+    $Findings.Add([pscustomobject]@{ Severity = $Severity; Check = $Check; Detail = $Detail; Host = $env:COMPUTERNAME; Tool = 'Valystrum NemesIIS Hunt' })
+    $color = @{ High = 'Red'; Medium = 'Yellow'; Info = 'Gray' }[$Severity]
+    Write-Host ("  [{0}] {1}: {2}" -f $Severity, $Check, $Detail) -ForegroundColor $color
+}
+function Write-Section([string]$Title) { Write-Host "`n=== $Title ===" -ForegroundColor Cyan }
+
+# Safe Get-WinEvent: never passes a null StartTime, never throws on "no events" / missing log.
+function Get-Evt {
+    param([string]$LogName, [int[]]$Id, [datetime]$EndTime)
+    $filter = @{ LogName = $LogName; StartTime = $Since }
+    if ($Id) { $filter['Id'] = $Id }
+    if ($EndTime) { $filter['EndTime'] = $EndTime }
+    try { Get-WinEvent -FilterHashtable $filter -ErrorAction Stop }
+    catch {
+        $m = $_.Exception.Message
+        if ($m -match 'No events were found') { return }
+        if ($m -match 'There is not an event log|could not be found|does not exist') { Write-Host "  (log not present: $LogName)" -ForegroundColor DarkGray; return }
+        Write-Host "  (could not read $LogName $($Id -join ','): $m)" -ForegroundColor DarkGray
+    }
+}
+# Event fields by name (works on every OS version, no Properties[n] index guessing)
+function Get-EvtData($Evt) {
+    $d = @{}
+    try { foreach ($n in ([xml]$Evt.ToXml()).Event.EventData.Data) { if ($n.Name) { $d[$n.Name] = [string]$n.'#text' } } } catch {}
+    $d
+}
+function Get-ExePath([string]$CommandLine) {
+    if (-not $CommandLine) { return $null }
+    $c = [Environment]::ExpandEnvironmentVariables($CommandLine.Trim())
+    if ($c.StartsWith('"')) { return $c.Split('"')[1] }
+    if ($c -match '^(.+?\.(exe|dll|bat|cmd|ps1))') { return $Matches[1] }
+    return $null
+}
+function Test-FileIoc([string]$Path, [string]$Context) {
+    if (-not $Path -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) { return }
+    try {
+        $h = (Get-FileHash -LiteralPath $Path -Algorithm SHA256 -ErrorAction Stop).Hash.ToLower()
+        if ($IocHashes.ContainsKey($h)) { Add-Finding 'Hash match' 'High' "$Context $Path = $($IocHashes[$h])" }
+    } catch {}
+}
+
+Write-Host "Valystrum NemesIIS Hunt v1.0.0 - Copyright (c) 2026 Valystrum and contributors - MIT License" -ForegroundColor Cyan
+Write-Host "NemesIIS (CVE-2026-142748) hunt on $env:COMPUTERNAME - window $($Since.ToString('yyyy-MM-dd')) to now" -ForegroundColor Cyan
+
+# ================================================================= 1. Patch status
+Write-Section '1. Patch status'
+$os = Get-CimInstance Win32_OperatingSystem
+Add-Finding 'Patch' 'Info' "OS: $($os.Caption) build $($os.BuildNumber)"
+$ndp = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full' -ErrorAction SilentlyContinue
+if ($ndp) { Add-Finding 'Patch' 'Info' ".NET Framework 4.x: version $($ndp.Version), release $($ndp.Release)" }
+foreach ($fw in 'Framework64', 'Framework') {
+    $sw = "$env:windir\Microsoft.NET\$fw\v4.0.30319\System.Web.dll"
+    if (Test-Path -LiteralPath $sw) { Add-Finding 'Patch' 'Info' "$fw System.Web.dll file version: $((Get-Item -LiteralPath $sw).VersionInfo.FileVersion)" }
+}
+Add-Finding 'Patch' 'Info' 'Fixed .NET builds: 4.6.2-4.7.2 -> 4.7.4152.0 | 4.8 -> 4.8.4813.0 | 4.8.1 -> 4.8.9366.0 (4.8.10011.0 on Win11 26H2)'
+$hotfixes = @(Get-HotFix -ErrorAction SilentlyContinue)
+$installedFix = @($hotfixes | Where-Object { $FixKBs.ContainsKey($_.HotFixID) })
+if ($installedFix.Count) {
+    foreach ($h in $installedFix) { Add-Finding 'Patch' 'Info' "Fix installed: $($h.HotFixID) ($($FixKBs[$h.HotFixID])) on $($h.InstalledOn)" }
+} else {
+    $recent = ($hotfixes | Where-Object { $_.InstalledOn -and $_.InstalledOn -ge $Since } | ForEach-Object { $_.HotFixID }) -join ', '
+    Add-Finding 'Patch' 'High' "No Windows Server Dec-2026 .NET fix KB found ($($FixKBs.Keys -join ', ')). Updates installed since $($Since.ToString('yyyy-MM-dd')): [$recent]. On Windows 10/11 or if .NET updates are not listed by Get-HotFix, verify against Microsoft's advisory."
+}
+Add-Finding 'Patch' 'Info' 'Also install the December Windows cumulative update (fixes the related HTTP.sys bug CVE-2026-145705 "IIS2Bleed").'
+
+# ================================================================= 2. Windows services
+Write-Section '2. Windows services'
+foreach ($e in Get-Evt -LogName 'System' -Id 7045) {
+    $d = Get-EvtData $e
+    $sev = if ("$($d['ImagePath'])" -match $SuspPath -or "$($d['ImagePath'])" -match $CmdRegex) { 'High' } else { 'Medium' }
+    Add-Finding 'New service (7045)' $sev ("{0} | {1} | {2} | start={3} | account={4}" -f $e.TimeCreated, $d['ServiceName'], $d['ImagePath'], $d['StartType'], $d['AccountName'])
+}
+foreach ($e in Get-Evt -LogName 'Security' -Id 4697) {
+    $d = Get-EvtData $e
+    Add-Finding 'New service (4697)' 'Medium' ("{0} | {1} | {2} | by {3}" -f $e.TimeCreated, $d['ServiceName'], $d['ServiceFileName'], $d['SubjectUserName'])
+}
+foreach ($s in Get-CimInstance Win32_Service -ErrorAction SilentlyContinue) {
+    $pn = [string]$s.PathName
+    if (-not $pn) { continue }
+    $fakeSvchost = ($pn -match 'svchost\.exe') -and ($pn -notmatch '\\(System32|SysWOW64)\\svchost\.exe')
+    if ($fakeSvchost -or $pn -match $SuspPath -or $pn -match $CmdRegex) {
+        Add-Finding 'Suspicious service' 'High' "$($s.Name) [$($s.State)/$($s.StartMode) as $($s.StartName)]: $pn"
+    }
+    $exe = Get-ExePath $pn
+    if ($exe -and (Test-Path -LiteralPath $exe -PathType Leaf)) {
+        $sig = Get-AuthenticodeSignature -LiteralPath $exe -ErrorAction SilentlyContinue
+        if ($sig -and $sig.Status -ne 'Valid') { Add-Finding 'Unsigned service binary' 'Medium' "$($s.Name): $exe (signature: $($sig.Status))" }
+        Test-FileIoc $exe "service $($s.Name):"
+    }
+}
+
+# ================================================================= 3. Scheduled tasks, Run keys, Startup
+Write-Section '3. Persistence: scheduled tasks, Run keys, Startup folder'
+foreach ($t in Get-ScheduledTask -ErrorAction SilentlyContinue) {
+    $acts = (@($t.Actions) | ForEach-Object { ("{0} {1}" -f $_.Execute, $_.Arguments).Trim() }) -join ' ; '
+    if ($t.TaskName -in 'WinComponent', 'WinUpdate', 'WinWatchdog') {
+        Add-Finding 'Scheduled task (IoC name)' 'High' "$($t.TaskPath)$($t.TaskName) [$($t.State)]: $acts"
+    } elseif ($acts -and ($acts -match $SuspPath -or $acts -match $CmdRegex)) {
+        Add-Finding 'Suspicious scheduled task' 'Medium' "$($t.TaskPath)$($t.TaskName) [$($t.State)]: $acts"
+    }
+}
+foreach ($e in Get-Evt -LogName 'Security' -Id 4698) {
+    $d = Get-EvtData $e
+    Add-Finding 'Task created (4698)' 'Medium' ("{0} | {1} | by {2}" -f $e.TimeCreated, $d['TaskName'], $d['SubjectUserName'])
+}
+foreach ($e in Get-Evt -LogName 'Microsoft-Windows-TaskScheduler/Operational' -Id 106) {
+    $d = Get-EvtData $e
+    Add-Finding 'Task registered (106)' 'Info' ("{0} | {1} | by {2}" -f $e.TimeCreated, $d['TaskName'], $d['UserContext'])
+}
+
+$runKeys = @('HKLM:\Software\Microsoft\Windows\CurrentVersion\Run',
+             'HKLM:\Software\Microsoft\Windows\CurrentVersion\RunOnce',
+             'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run')
+# Every loaded user hive, incl. app-pool identities (only loaded while that app pool runs)
+foreach ($u in Get-ChildItem Registry::HKEY_USERS -ErrorAction SilentlyContinue) {
+    if ($u.PSChildName -notmatch '_Classes$') {
+        $runKeys += "Registry::HKEY_USERS\$($u.PSChildName)\Software\Microsoft\Windows\CurrentVersion\Run"
+        $runKeys += "Registry::HKEY_USERS\$($u.PSChildName)\Software\Microsoft\Windows\CurrentVersion\RunOnce"
+    }
+}
+$psProps = 'PSPath', 'PSParentPath', 'PSChildName', 'PSDrive', 'PSProvider'
+foreach ($k in $runKeys) {
+    if (-not (Test-Path -LiteralPath $k)) { continue }
+    $item = Get-ItemProperty -LiteralPath $k -ErrorAction SilentlyContinue
+    if (-not $item) { continue }
+    foreach ($p in $item.PSObject.Properties) {
+        if ($psProps -contains $p.Name) { continue }
+        $v = [string]$p.Value
+        if ($p.Name -eq 'WinComponent') { Add-Finding 'Run key (IoC name)' 'High' "$k : WinComponent = $v" }
+        elseif ($v -match $SuspPath -or $v -match $CmdRegex) { Add-Finding 'Suspicious Run key' 'Medium' "$k : $($p.Name) = $v" }
+    }
+}
+$startup = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp"
+if (Test-Path -LiteralPath "$startup\WinComponent.lnk") { Add-Finding 'Startup shortcut (IoC)' 'High' "$startup\WinComponent.lnk" }
+foreach ($f in Get-ChildItem -LiteralPath $startup -File -Force -ErrorAction SilentlyContinue) {
+    if ($f.Name -ne 'WinComponent.lnk' -and $f.LastWriteTime -ge $Since) { Add-Finding 'New Startup item' 'Medium' "$($f.FullName) ($($f.LastWriteTime))" }
+}
+foreach ($e in Get-Evt -LogName 'Security' -Id 4720) {
+    $d = Get-EvtData $e
+    Add-Finding 'Local account created (4720)' 'Medium' ("{0} | {1} | by {2}" -f $e.TimeCreated, $d['TargetUserName'], $d['SubjectUserName'])
+}
+try { foreach ($m in Get-LocalGroupMember -Group Administrators -ErrorAction Stop) { Add-Finding 'Local Administrators' 'Info' "$($m.Name) ($($m.ObjectClass))" } } catch {}
+
+# ================================================================= 4. Dropped files
+Write-Section '4. Dropped files and hashes'
+$fixedPaths = @(
+    "$env:ProgramData\winsvc.exe", "$env:SystemDrive\Users\Public\AGHelper_x64.exe",
+    "$env:windir\Temp\svc.exe", "$env:windir\Temp\p.ps1", "$env:windir\Temp\s.b64", "$env:windir\Temp\gp.exe",
+    "$env:windir\Temp\svchost.exe", "$env:windir\Temp\iis2.exe", "$env:windir\Temp\nm-helper.exe",
+    "$env:windir\Temp\winsvc.exe", "$env:windir\Temp\cve.exe", "$env:windir\Temp\install.ps1"
+)
+foreach ($p in $fixedPaths) {
+    if (Test-Path -LiteralPath $p) { Add-Finding 'IoC file present' 'High' "$p ($((Get-Item -LiteralPath $p -Force).LastWriteTime))"; Test-FileIoc $p 'IoC path' }
+}
+$tempDirs = @("$env:windir\Temp")
+$tempDirs += @(Get-Item -Path "$env:SystemDrive\Users\*\AppData\Local\Temp" -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+$tempDirs += @(Get-Item -Path "$env:windir\ServiceProfiles\*\AppData\Local\Temp" -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+$tempDirs = $tempDirs | Where-Object { $_ } | Select-Object -Unique
+$TempNameRegex = '^(o_[A-Za-z0-9]{6}\.txt|KB\d+\.tmp|s\.b64|p\.ps1|svc\.exe|svchost\.exe|gp\.exe|iis2\.exe|nm-helper\.exe|winsvc\.exe|cve\.exe|nw\.exe|install\.ps1|zz_probe\.txt|nmx_[0-9a-fA-F]{8}\.txt|hdbnljaf.*|o|e|WINMM\.dll|zoom\.exe|config_oegzvp\.tmp|avkiller.*\.zip|a\.zip)$'
+foreach ($td in $tempDirs) {
+    foreach ($f in Get-ChildItem -LiteralPath $td -Recurse -Depth 2 -File -Force -ErrorAction SilentlyContinue) {
+        $recent = ($f.LastWriteTime -ge $Since -or $f.CreationTime -ge $Since)
+        if ($f.Name -match $TempNameRegex -and ($recent -or $f.Extension -in '.exe', '.dll', '.ps1', '.b64')) {
+            Add-Finding 'Suspicious temp file' 'High' "$($f.FullName) (created $($f.CreationTime), modified $($f.LastWriteTime))"
+        }
+        if ($recent -and $f.Extension -in '.exe', '.dll', '.ps1', '.tmp', '.zip', '.bat', '' -and $f.Length -lt 100MB) { Test-FileIoc $f.FullName 'temp' }
+    }
+}
+foreach ($d in "$env:ProgramData", "$env:SystemDrive\Users\Public") {
+    foreach ($f in Get-ChildItem -LiteralPath $d -File -Force -ErrorAction SilentlyContinue) {
+        if ($f.Extension -in '.exe', '.dll', '.ps1', '.bat' -and ($f.CreationTime -ge $Since -or $f.LastWriteTime -ge $Since)) {
+            Add-Finding 'New executable in shared folder' 'Medium' "$($f.FullName) ($($f.CreationTime))"
+            Test-FileIoc $f.FullName 'shared folder'
+        }
+    }
+}
+
+# ================================================================= 5. Web roots / web shells
+Write-Section '5. Web roots and web shells'
+$ahc = "$env:windir\System32\inetsrv\config\applicationHost.config"
+$webRoots = New-Object System.Collections.Generic.List[string]
+$logDirs = New-Object System.Collections.Generic.List[string]
+$webRoots.Add("$env:SystemDrive\inetpub\wwwroot")
+$webRoots.Add("$env:ProgramFiles\Windows Server\Bin\WebApps\Site")
+$logDirs.Add("$env:SystemDrive\inetpub\logs\LogFiles")
+$logDirs.Add("$env:windir\System32\LogFiles\HTTPERR")
+if (Test-Path -LiteralPath $ahc) {
+    try {
+        [xml]$cfg = Get-Content -LiteralPath $ahc -Raw -ErrorAction Stop
+        foreach ($vd in $cfg.SelectNodes('//virtualDirectory')) { if ($vd.physicalPath) { $webRoots.Add([Environment]::ExpandEnvironmentVariables($vd.physicalPath)) } }
+        foreach ($lf in $cfg.SelectNodes('//sites//logFile')) { if ($lf.directory) { $logDirs.Add([Environment]::ExpandEnvironmentVariables($lf.directory)) } }
+        $mk = (Select-String -LiteralPath $ahc -Pattern 'machineKey' -SimpleMatch -ErrorAction SilentlyContinue | Measure-Object).Count
+        if ($mk) { Add-Finding 'machineKey in applicationHost.config' 'Info' 'Explicit machine keys defined: rotate them if this server shows any High finding.' }
+    } catch { Add-Finding 'IIS config' 'Info' "Could not parse $ahc : $($_.Exception.Message)" }
+} else {
+    Add-Finding 'IIS config' 'Info' "$ahc not found (IIS not installed, or 32-bit PowerShell)."
+}
+$webRoots = $webRoots | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique
+foreach ($r in $webRoots) { Add-Finding 'Web root scanned' 'Info' $r }
+foreach ($r in $webRoots) {
+    foreach ($f in Get-ChildItem -LiteralPath $r -Recurse -File -Force -ErrorAction SilentlyContinue) {
+        if ($f.Name -eq 'zz_probe.txt') { Add-Finding 'Write probe file' 'High' $f.FullName; continue }
+        if ($f.Extension -notin '.aspx', '.ashx', '.asmx', '.asax', '.ascx', '.config', '.dll', '.cshtml') { continue }
+        $new = ($f.CreationTime -ge $Since -or $f.LastWriteTime -ge $Since)
+        if ($f.Name -match '^w[0-9a-fA-F]{8}\.aspx$') { Add-Finding 'Web shell name pattern' 'High' "$($f.FullName) (created $($f.CreationTime))"; continue }
+        if ($new) {
+            $sev = 'Medium'
+            if ($f.Extension -in '.aspx', '.ashx', '.asmx' -and $f.Length -lt 1MB) {
+                if (Select-String -LiteralPath $f.FullName -Pattern 'ProcessStartInfo|Process\.Start|FromBase64String|Request\[\s*"p"\s*\]|Request\.(Form|QueryString)\[\s*"p"' -Quiet -ErrorAction SilentlyContinue) { $sev = 'High' }
+            }
+            Add-Finding 'New/changed web file' $sev "$($f.FullName) (created $($f.CreationTime), modified $($f.LastWriteTime))"
+        }
+    }
+}
+
+# ================================================================= 6. IIS + HTTPERR logs
+Write-Section '6. IIS and HTTPERR logs'
+$logPatterns = [ordered]@{
+    'Attacker IP (IoC)'                  = @{ Sev = 'High';   Rx = $IpRegex }
+    'Encoded smart quotes %e2%80%9c/9d'  = @{ Sev = 'High';   Rx = '%e2%80%9[cd]' }
+    'WinSxS default.aspx (public PoC)'   = @{ Sev = 'High';   Rx = 'winsxs.*default\.aspx' }
+    'Web shell request w<8hex>.aspx'     = @{ Sev = 'High';   Rx = '/w[0-9a-f]{8}\.aspx' }
+    '"..." path segment'                 = @{ Sev = 'Medium'; Rx = '(/|%2f)\.\.\.(/|%2f|\s)' }
+    'Very long repeated character'       = @{ Sev = 'Medium'; Rx = '([^\s])\1{150,}' }
+    'Cookieless session segment (S(..))' = @{ Sev = 'Medium'; Rx = '/\((S|A|F|X)\([^)\s]*\)\)' }
+}
+$logDirs = $logDirs | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique
+$logFiles = @(foreach ($ld in $logDirs) { Get-ChildItem -LiteralPath $ld -Recurse -File -Filter *.log -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $Since } })
+Add-Finding 'Logs scanned' 'Info' "$($logFiles.Count) log file(s) in: $($logDirs -join '; ')"
+if ($logFiles.Count) {
+    foreach ($name in $logPatterns.Keys) {
+        $hits = @(Select-String -LiteralPath $logFiles.FullName -Pattern $logPatterns[$name].Rx -ErrorAction SilentlyContinue)
+        if ($hits.Count) {
+            Add-Finding "IIS log: $name" $logPatterns[$name].Sev "$($hits.Count) line(s). First hits:"
+            foreach ($h in $hits | Select-Object -First 5) {
+                $line = $h.Line; if ($line.Length -gt 400) { $line = $line.Substring(0, 400) + '...' }
+                Add-Finding "IIS log: $name" $logPatterns[$name].Sev "$($h.Filename):$($h.LineNumber) $line"
+            }
+        }
+    }
+}
+
+# ================================================================= 7. Event logs: process creation, PowerShell, file audit
+Write-Section '7. Event logs (4688, Sysmon, PowerShell, 4663)'
+$ShellChild = '\\(cmd|powershell|pwsh|whoami|certutil|findstr|reg|curl|net|net1|ipconfig|systeminfo|tasklist|hostname|netsh|schtasks|csc|bitsadmin|mshta|rundll32|wmic|nltest|arp|ping|ver|cscript|wscript)\.exe$'
+$n4688 = 0
+foreach ($e in Get-Evt -LogName 'Security' -Id 4688) {
+    $n4688++
+    $d = Get-EvtData $e
+    $parent = [string]$d['ParentProcessName']; $cl = [string]$d['CommandLine']; $img = [string]$d['NewProcessName']
+    if ($cl -match $SelfRx) { continue }
+    if ($parent -match '\\w3wp\.exe$' -or $cl -match $CmdRegex) {
+        $sev = if ($cl -match $CmdRegex -or $img -match $ShellChild) { 'High' } else { 'Medium' }
+        Add-Finding 'Process (4688)' $sev ("{0} | parent={1} | {2} | {3}" -f $e.TimeCreated, $parent, $img, $cl)
+    }
+}
+Add-Finding 'Process audit' 'Info' "$n4688 process-creation (4688) events since $($Since.ToString('yyyy-MM-dd')). 0 = process auditing is off; enable it with command-line logging."
+
+foreach ($e in Get-Evt -LogName 'Microsoft-Windows-Sysmon/Operational' -Id 1, 3, 22) {
+    $d = Get-EvtData $e
+    switch ($e.Id) {
+        1 {
+            if ($d['CommandLine'] -match $SelfRx) { continue }
+            if ($d['ParentImage'] -match '\\w3wp\.exe$' -or $d['CommandLine'] -match $CmdRegex) {
+                $sev = if ($d['CommandLine'] -match $CmdRegex -or $d['Image'] -match $ShellChild) { 'High' } else { 'Medium' }
+                Add-Finding 'Sysmon process' $sev ("{0} | parent={1} | {2} | {3}" -f $e.TimeCreated, $d['ParentImage'], $d['Image'], $d['CommandLine'])
+            }
+        }
+        3 { if ($d['DestinationIp'] -match "^$IpRegex$") { Add-Finding 'Sysmon network to IoC IP' 'High' ("{0} | {1} -> {2}:{3}" -f $e.TimeCreated, $d['Image'], $d['DestinationIp'], $d['DestinationPort']) } }
+        22 { if ($d['QueryName'] -match $DomainRegex) { Add-Finding 'Sysmon DNS to IoC domain' 'High' ("{0} | {1} -> {2}" -f $e.TimeCreated, $d['Image'], $d['QueryName']) } }
+    }
+}
+
+# PowerShell script block logging (excluding this script's own blocks)
+$psEvents = @(Get-Evt -LogName 'Microsoft-Windows-PowerShell/Operational' -Id 4104 -EndTime $ScriptStart)
+$selfIds = @{}
+foreach ($e in $psEvents) { $d = Get-EvtData $e; if ($d['ScriptBlockText'] -match 'NEMESIIS-HUNT-SELF|Add-Finding') { $selfIds[$d['ScriptBlockId']] = $true } }
+foreach ($e in $psEvents) {
+    $d = Get-EvtData $e
+    if ($selfIds.ContainsKey($d['ScriptBlockId']) -or $d['Path'] -match $SelfRx) { continue }
+    $t = [string]$d['ScriptBlockText']
+    if ($t -match $CmdRegex -or $t -match 'Net\.WebClient.*DownloadString|IEX\s*\(') {
+        $snip = $t; if ($snip.Length -gt 400) { $snip = $snip.Substring(0, 400) + '...' }
+        Add-Finding 'PowerShell script block (4104)' 'High' ("{0} | {1}" -f $e.TimeCreated, ($snip -replace '\s+', ' '))
+    }
+}
+
+# 4663: w3wp reading WinSxS default.aspx (high fidelity for the public exploit; needs file auditing)
+foreach ($e in Get-Evt -LogName 'Security' -Id 4663) {
+    $d = Get-EvtData $e
+    if ($d['ObjectName'] -match 'WinSxS.*default\.aspx' -and $d['ProcessName'] -match 'w3wp\.exe') {
+        Add-Finding 'w3wp read WinSxS default.aspx (4663)' 'High' ("{0} | {1}" -f $e.TimeCreated, $d['ObjectName'])
+    }
+}
+
+# ================================================================= 8. Live state
+Write-Section '8. Live processes, connections, DNS cache'
+$procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
+$w3 = @($procs | Where-Object { $_.Name -eq 'w3wp.exe' })
+$w3Ids = @($w3 | ForEach-Object { $_.ProcessId })
+foreach ($p in $procs) {
+    $path = [string]$p.ExecutablePath; $cl = [string]$p.CommandLine
+    if ($p.ProcessId -eq $PID -or $cl -match $SelfRx) { continue }
+    if ($w3Ids -contains $p.ParentProcessId) {
+        $sev = if ($p.Name -match '^(cmd|powershell|pwsh|whoami|certutil|curl|reg|findstr|net|net1|ipconfig)\.exe$' -or $cl -match $CmdRegex) { 'High' } else { 'Info' }
+        Add-Finding 'Child of w3wp.exe (running)' $sev "PID $($p.ProcessId) $($p.Name): $cl"
+    }
+    if ($p.Name -eq 'svchost.exe' -and $path -and $path -notmatch '\\(System32|SysWOW64)\\svchost\.exe$') { Add-Finding 'Fake svchost.exe (running)' 'High' "PID $($p.ProcessId): $path $cl" }
+    if ($p.Name -eq 'zoom.exe' -and $path -match '\\Temp\\') { Add-Finding 'zoom.exe from Temp (side-loading)' 'High' "PID $($p.ProcessId): $path" }
+    if ($path -match '\\Windows\\Temp\\|\\Users\\Public\\|\\ProgramData\\[^\\]+\.exe$' -or $cl -match $CmdRegex) { Add-Finding 'Process from suspicious path' 'High' "PID $($p.ProcessId) $($p.Name): $path $cl" }
+}
+foreach ($w in $w3) {
+    $pool = if ("$($w.CommandLine)" -match '-ap\s+"([^"]+)"') { $Matches[1] } else { '?' }
+    Add-Finding 'IIS worker process' 'Info' "PID $($w.ProcessId) app pool '$pool'"
+}
+try {
+    foreach ($c in Get-NetTCPConnection -ErrorAction Stop) {
+        if ($c.RemoteAddress -match "^$IpRegex$") {
+            $pn = ($procs | Where-Object { $_.ProcessId -eq $c.OwningProcess } | Select-Object -First 1).Name
+            Add-Finding 'Connection to IoC IP (live)' 'High' "$($c.LocalAddress):$($c.LocalPort) -> $($c.RemoteAddress):$($c.RemotePort) [$($c.State)] PID $($c.OwningProcess) $pn"
+        }
+    }
+} catch { Add-Finding 'Network' 'Info' "Get-NetTCPConnection unavailable: $($_.Exception.Message)" }
+try {
+    foreach ($r in Get-DnsClientCache -ErrorAction Stop) {
+        if ("$($r.Entry) $($r.Data)" -match $DomainRegex -or "$($r.Data)" -match "^$IpRegex$") { Add-Finding 'DNS cache IoC' 'High' "$($r.Entry) -> $($r.Data)" }
+    }
+} catch {}
+$hosts = "$env:windir\System32\drivers\etc\hosts"
+if (Select-String -LiteralPath $hosts -Pattern "$IpRegex|$DomainRegex" -Quiet -ErrorAction SilentlyContinue) { Add-Finding 'hosts file IoC' 'High' $hosts }
+
+# ================================================================= 9. Data exfiltration and stolen keys
+# Read-only. Never writes key values to the report, only which kind of secret was found where.
+Write-Section '9. Data exfiltration and stolen keys'
+
+# --- 9a. Attacker output files that contain keys / config / secrets (Rapid7: these were read back by the attacker)
+$KeyRx = 'validationKey|decryptionKey|machineKey|AutoGenKey|connectionString|password|AWS_SECRET_ACCESS_KEY|@@[0-9a-fA-F]{10}:\d+:B@@|NEMESIIS\w*0[0-3]|S-1-5-82-'
+foreach ($td in $tempDirs) {
+    foreach ($f in Get-ChildItem -LiteralPath $td -File -Force -ErrorAction SilentlyContinue) {
+        if ($f.Name -notmatch '^(o_[A-Za-z0-9]{6}\.txt|o|e|KB\d+\.tmp|nmx_[0-9a-fA-F]{8}\.txt|hdbnljaf.*)$') { continue }
+        $m = @(Select-String -LiteralPath $f.FullName -Pattern $KeyRx -AllMatches -ErrorAction SilentlyContinue)
+        if ($m.Count) {
+            $what = ($m | ForEach-Object { $_.Matches } | ForEach-Object { $_.Value } | Select-Object -Unique) -join ', '
+            Add-Finding 'Key/secret dump file' 'High' "$($f.FullName) ($($f.LastWriteTime)) contains [$what] - assume these secrets were stolen"
+        }
+    }
+}
+
+# --- 9b. Commands that harvested keys, config or credentials (4688, Sysmon 1, PowerShell 4104)
+$Harvest = [ordered]@{
+    'ASP.NET machine keys'       = 'AutoGenKeys|c:"?machineKey|findstr.*machineKey'
+    'IIS/.NET config files'      = '(type|copy|more|Get-Content|findstr).*(applicationHost|administration|redirection)\.config|metabase\.xml|(type|copy|Get-Content).*\\(machine|web|aspnet)\.config'
+    'Stored secrets search'      = 'findstr\s+/si.*(password|secret|connectionString|api_?key|token)'
+    'Cloud instance credentials' = '169\.254\.169\.254|metadata\.google\.internal|latest/api/token|metadata/identity'
+    'Wi-Fi profiles'             = 'wlan\s+show\s+profile'
+    'Winlogon / env secrets'     = 'CurrentVersion\\Winlogon|Get-ChildItem\s+env:|\[Environment\]::GetEnvironmentVariables'
+    'Domain discovery'           = 'net1?(\.exe)?\s+(user|group|view)\s+.*/domain|nltest'
+    'Credential dumping'         = 'lsass|procdump|comsvcs(\.dll)?.*MiniDump|sekurlsa|reg(\.exe)?\s+save\s+.*\\(sam|security|system)\b|ntds\.dit'
+    'Archiving / staging'        = 'Compress-Archive|\b7z(a)?(\.exe)?\s+a\b|rar(\.exe)?\s+a\b|makecab|tar(\.exe)?\s+-?c'
+    'Upload out'                 = 'UploadFile|UploadString|UploadData|Invoke-WebRequest.*-Method\s+(Post|Put)|Invoke-RestMethod.*-Method\s+(Post|Put)|curl(\.exe)?.*\s(-T|--upload-file|-F|--data|-d)\s'
+}
+$cmdLines = New-Object System.Collections.Generic.List[object]
+foreach ($e in Get-Evt -LogName 'Security' -Id 4688) {
+    $d = Get-EvtData $e; $cmdLines.Add([pscustomobject]@{ Time = $e.TimeCreated; Src = '4688'; Text = [string]$d['CommandLine'] })
+}
+foreach ($e in Get-Evt -LogName 'Microsoft-Windows-Sysmon/Operational' -Id 1) {
+    $d = Get-EvtData $e; $cmdLines.Add([pscustomobject]@{ Time = $e.TimeCreated; Src = 'Sysmon'; Text = [string]$d['CommandLine'] })
+}
+foreach ($e in Get-Evt -LogName 'Microsoft-Windows-PowerShell/Operational' -Id 4104 -EndTime $ScriptStart) {
+    $d = Get-EvtData $e
+    if (($selfIds -and $selfIds.ContainsKey($d['ScriptBlockId'])) -or $d['ScriptBlockText'] -match 'NEMESIIS-HUNT-SELF|Add-Finding') { continue }
+    $cmdLines.Add([pscustomobject]@{ Time = $e.TimeCreated; Src = '4104'; Text = [string]$d['ScriptBlockText'] })
+}
+foreach ($cat in $Harvest.Keys) {
+    $hits = @($cmdLines | Where-Object { $_.Text -and $_.Text -notmatch $SelfRx -and $_.Text -match $Harvest[$cat] })
+    if (-not $hits.Count) { continue }
+    Add-Finding "Harvest: $cat" 'High' "$($hits.Count) command(s). First seen $(($hits | Sort-Object Time | Select-Object -First 1).Time)"
+    foreach ($h in $hits | Sort-Object Time | Select-Object -First 5) {
+        $t = $h.Text -replace '\s+', ' '; if ($t.Length -gt 300) { $t = $t.Substring(0, 300) + '...' }
+        Add-Finding "Harvest: $cat" 'High' "$($h.Time) [$($h.Src)] $t"
+    }
+}
+
+# --- 9c. Keys that exist on this server (= what must be rotated if anything above is High)
+$cfgFiles = @()
+foreach ($fw in 'Framework', 'Framework64') { foreach ($v in 'v2.0.50727', 'v4.0.30319') {
+    $cfgFiles += "$env:windir\Microsoft.NET\$fw\$v\Config\machine.config", "$env:windir\Microsoft.NET\$fw\$v\Config\web.config" } }
+foreach ($r in $webRoots) { $cfgFiles += @(Get-ChildItem -LiteralPath $r -Recurse -File -Force -Filter web.config -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }) }
+foreach ($c in ($cfgFiles | Select-Object -Unique)) {
+    if (-not (Test-Path -LiteralPath $c)) { continue }
+    if (Select-String -LiteralPath $c -Pattern '<machineKey[^>]*(validationKey|decryptionKey)\s*=\s*"[0-9A-Fa-f]{16,}' -Quiet -ErrorAction SilentlyContinue) {
+        $f = Get-Item -LiteralPath $c
+        $sev = if ($f.LastWriteTime -ge $Since) { 'High' } else { 'Medium' }   # changed in window = attacker may have planted own key
+        Add-Finding 'Explicit machineKey' $sev "$c (modified $($f.LastWriteTime)) - rotate if server is compromised"
+    }
+}
+$agk = 'HKLM:\SOFTWARE\Microsoft\ASP.NET\4.0.30319.0\AutoGenKeys'
+if (Test-Path $agk) {
+    $sids = @(Get-ChildItem $agk -ErrorAction SilentlyContinue | ForEach-Object { $_.PSChildName })
+    Add-Finding 'Auto-generated machine keys' 'Info' "$($sids.Count) identity key set(s) under $agk ($($sids -join ', ')) - regenerate if compromised"
+}
+
+# --- 9d. Signs that stolen keys are being USED (forged ViewState / auth cookies)
+foreach ($e in Get-Evt -LogName 'Application' -Id 1316) {
+    if ($e.Message -match 'ViewState|4009') {
+        $ip = if ($e.Message -match 'User host address:\s*(\S+)') { $Matches[1] } else { '?' }
+        $sev = if ($ip -match "^$IpRegex$") { 'High' } else { 'Medium' }
+        Add-Finding 'ViewState verification failed (1316)' $sev "$($e.TimeCreated) from $ip (forged-ViewState attempts with wrong/old key)"
+    }
+}
+
+# --- 9e. Evidence of data leaving the server
+# Staged data in web roots (copied there to download over HTTP)
+$stageExt = '.zip', '.7z', '.rar', '.gz', '.cab', '.txt', '.bak', '.sql', '.csv', '.xml', '.json', '.dat', '.tmp', '.config'
+$staged = @(foreach ($r in $webRoots) { Get-ChildItem -LiteralPath $r -Recurse -File -Force -ErrorAction SilentlyContinue |
+    Where-Object { $_.CreationTime -ge $Since -and $_.Extension -in $stageExt -and $_.Name -ne 'web.config' } })
+foreach ($s in $staged) { Add-Finding 'Possible staged data in web root' 'Medium' "$($s.FullName) ($([math]::Round($s.Length/1KB)) KB, created $($s.CreationTime))" }
+# Archives / large dumps in Temp
+foreach ($td in $tempDirs) {
+    foreach ($f in Get-ChildItem -LiteralPath $td -Recurse -Depth 2 -File -Force -ErrorAction SilentlyContinue) {
+        if ($f.CreationTime -ge $Since -and ($f.Extension -in '.zip', '.7z', '.rar', '.cab', '.dmp' -or $f.Length -gt 50MB)) {
+            Add-Finding 'Archive/dump in Temp' 'Medium' "$($f.FullName) ($([math]::Round($f.Length/1MB,1)) MB, created $($f.CreationTime))"
+        }
+    }
+}
+
+# IIS logs: how much data went back to attacker IPs / exploit requests, and were staged files downloaded?
+$exploitRx = '%e2%80%9[cd]|winsxs.*default\.aspx|/w[0-9a-f]{8}\.aspx'
+$stagedRx = if ($staged.Count) { '(' + (($staged | ForEach-Object { [regex]::Escape($_.Name) }) -join '|') + ')' } else { $null }
+$pat = "^#Fields:|$IpRegex|$exploitRx" + $(if ($stagedRx) { "|$stagedRx" } else { '' })
+$stats = @{}; $noBytes = $false
+foreach ($lf in $logFiles) {
+    $idx = $null
+    foreach ($m in Select-String -LiteralPath $lf.FullName -Pattern $pat -ErrorAction SilentlyContinue) {
+        $line = $m.Line
+        if ($line.StartsWith('#Fields:')) {
+            $names = $line.Substring(8).Trim() -split '\s+'; $idx = @{}
+            for ($i = 0; $i -lt $names.Count; $i++) { $idx[$names[$i]] = $i }
+            if (-not $idx.ContainsKey('sc-bytes')) { $noBytes = $true }
+            continue
+        }
+        if (-not $idx -or $line.StartsWith('#')) { continue }
+        $v = $line -split '\s+'
+        $get = { param($n) if ($idx.ContainsKey($n) -and $idx[$n] -lt $v.Count) { $v[$idx[$n]] } else { '' } }
+        $ip = & $get 'c-ip'; $uri = & $get 'cs-uri-stem'; $st = & $get 'sc-status'
+        $bytes = 0; [void][long]::TryParse((& $get 'sc-bytes'), [ref]$bytes)
+        if ($stagedRx -and $uri -match $stagedRx -and $st -eq '200') {
+            Add-Finding 'Staged file downloaded' 'High' "$ip GET $uri ($bytes bytes) $(& $get 'date') $(& $get 'time')"
+        }
+        if ($ip -match "^$IpRegex$" -or $line -match $exploitRx) {
+            if (-not $stats.ContainsKey($ip)) { $stats[$ip] = [pscustomobject]@{ IP = $ip; Requests = 0; Bytes = 0; OK = 0; First = ''; Last = ''; Uris = @{} } }
+            $s = $stats[$ip]; $s.Requests++; $s.Bytes += $bytes; if ($st -eq '200') { $s.OK++ }
+            $ts = "$(& $get 'date') $(& $get 'time')"; if (-not $s.First) { $s.First = $ts }; $s.Last = $ts
+            if ($s.Uris.Count -lt 5) { $s.Uris[$uri] = $true }
+        }
+    }
+}
+foreach ($s in $stats.Values | Sort-Object Bytes -Descending) {
+    $sev = if ($s.OK -gt 0) { 'High' } else { 'Medium' }
+    Add-Finding 'Data returned to attacker (IIS)' $sev ("{0}: {1} request(s), {2} HTTP 200, {3:N0} bytes sent back, {4} -> {5}, URIs: {6}" -f $s.IP, $s.Requests, $s.OK, $s.Bytes, $s.First, $s.Last, ($s.Uris.Keys -join ' '))
+}
+if ($noBytes) { Add-Finding 'IIS logging' 'Info' 'sc-bytes is not logged on some sites, so response sizes are unknown. Enable "Bytes Sent (sc-bytes)" in IIS Logging fields.' }
+
+# Outbound connections from IIS and the tools attackers launch from it (Sysmon 3)
+$Private = '^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.|0\.0\.0\.0|::1$|fe80:|fc|fd)'
+$outbound = @{}
+foreach ($e in Get-Evt -LogName 'Microsoft-Windows-Sysmon/Operational' -Id 3) {
+    $d = Get-EvtData $e
+    if ($d['Image'] -notmatch '\\(w3wp|powershell|pwsh|cmd|certutil|curl|bitsadmin|svchost|winsvc|zoom|rundll32|regsvr32|mshta)\.exe$') { continue }
+    if ($d['Image'] -match '\\svchost\.exe$' -and $d['Image'] -match '\\(System32|SysWOW64)\\') { continue }
+    $dst = [string]$d['DestinationIp']
+    if ($dst -eq '169.254.169.254') { Add-Finding 'Cloud metadata access' 'High' "$($e.TimeCreated) $($d['Image']) -> 169.254.169.254 (instance credentials may be stolen; review cloud audit logs)"; continue }
+    if ($dst -match $Private) { continue }
+    $k = "$($d['Image']) -> $($dst):$($d['DestinationPort'])"
+    if (-not $outbound.ContainsKey($k)) { $outbound[$k] = $e.TimeCreated }
+}
+foreach ($k in $outbound.Keys) { Add-Finding 'Outbound from IIS/attacker tool (Sysmon)' 'Medium' "$k first $($outbound[$k])" }
+
+# Windows Firewall log (only if logging allowed connections is on)
+$fwLog = "$env:windir\System32\LogFiles\Firewall\pfirewall.log"
+if (Test-Path -LiteralPath $fwLog) {
+    $fwHits = @(Select-String -LiteralPath $fwLog -Pattern $IpRegex -ErrorAction SilentlyContinue)
+    if ($fwHits.Count) { Add-Finding 'Firewall log: attacker IP' 'High' "$($fwHits.Count) line(s), e.g. $($fwHits[0].Line)" }
+} else { Add-Finding 'Firewall log' 'Info' 'pfirewall.log not found: check perimeter firewall/proxy logs for IIS-server traffic to the IoC IPs, filebin.net and large uploads.' }
+
+# BITS transfer jobs (download/upload channel)
+try {
+    foreach ($b in Get-BitsTransfer -AllUsers -ErrorAction Stop) {
+        Add-Finding 'BITS job' 'Medium' "$($b.DisplayName) owner=$($b.OwnerAccount) type=$($b.TransferType) state=$($b.JobState) $(($b.FileList | ForEach-Object { $_.RemoteName }) -join ' ')"
+    }
+} catch {}
+
+Add-Finding 'Keys/exfil note' 'Info' 'Code running inside w3wp.exe can read web.config and keys without starting a process, so no 9b hits does not prove keys are safe. On any server with a High finding: patch, then rotate all machine keys (explicit + AutoGenKeys), connection strings and service passwords, and invalidate sessions.'
+
+# ================================================================= Summary
+Write-Section 'Summary'
+if (-not (Test-Path -LiteralPath $OutDir)) { New-Item -ItemType Directory -Path $OutDir -Force | Out-Null }
+$csv = Join-Path $OutDir ("Valystrum-NemesIIS-Hunt_{0}_{1}.csv" -f $env:COMPUTERNAME, (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$Findings | Export-Csv -LiteralPath $csv -NoTypeInformation -Encoding UTF8
+$high = @($Findings | Where-Object Severity -eq 'High').Count
+$med = @($Findings | Where-Object Severity -eq 'Medium').Count
+Write-Host ("High: {0}   Medium: {1}   Report: {2}" -f $high, $med, $csv) -ForegroundColor Cyan
+if ($high) {
+    Write-Host @'
+HIGH findings = treat the server as compromised:
+  1. Isolate it. Preserve IIS + HTTPERR logs, C:\Windows\Temp, Temporary ASP.NET Files and suspicious files BEFORE changing anything.
+  2. Install the Dec-2026 .NET Framework update + Windows cumulative update, restart.
+  3. Then rotate ASP.NET machine keys (web.config, root web.config, machine.config, and HKLM\SOFTWARE\Microsoft\ASP.NET\4.0.30319.0\AutoGenKeys),
+     connection strings and service-account passwords; invalidate sessions. Patching does NOT invalidate stolen keys.
+  4. Remove persistence only after evidence is preserved; rebuild if activity went beyond discovery commands.
+'@ -ForegroundColor Red
+} elseif ($med) {
+    Write-Host 'No published IoC matched, but review the Medium findings.' -ForegroundColor Yellow
+} else {
+    Write-Host 'No IoC matches. Not proof of a clean server if auditing (4688/Sysmon/4104) was off. Patch now.' -ForegroundColor Green
+}
