@@ -6,6 +6,33 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-10
+
+### Added
+- `docs/SOURCES.md`: every source, how it is trusted and checked, and where sources disagree.
+- Patch check by file build: `System.Web.dll` is compared with the fixed builds from Microsoft's
+  MSRC table (4.7.4152, 4.8.4813, 4.8.9366 and the .NET 3.5 builds), instead of relying on
+  `Get-HotFix`. The client Windows KBs (Win10 21H2/22H2, Win11 23H2-26H2) were added.
+- Pending-restart check, check of the `System.Web` build loaded in each running `w3wp.exe`, and a
+  High finding for Windows Server 2012 / 2012 R2, which have no fix.
+- IoCs from the Huntress IOC CSV and the Acronis TRU advisory: 20 hashes, 13 hosts, 4 domains.
+- IIS log patterns for the exploit as IIS may log it: decoded, `%`-encoded or `?`-substituted Unicode
+  quotes and line separators, `/:”,1)`, VB source in the URL, `o_xxxxxx.txt` read-backs, 250+
+  character URL stems, three or more dots.
+- Machine-key discovery commands: `appcmd`, `aspnet_regiis`, `GetApplicationConfig`, `AutoGenKeyV4`.
+- Web shell names `_vti_<6 hex>.aspx` and `svc_<6>.aspx`; the `MicrosoftEdgeUpdateTask<4 hex>` task
+  and Startup scripts; `netsvc`, `b.bat`, `pwsh.exe`, `m15.dll` and other dropped files.
+- Checks for Defender exclusions, `svc_iis*` accounts, additions to Administrators / Remote Desktop
+  Users (4732), new native IIS modules, odd modules loaded in `w3wp.exe`, and a compiler starting a shell.
+- Scan of `Temporary ASP.NET Files` for the public PoC's generated code.
+- Report of compatibility overrides that can switch off the fix's protections (TrustedSec).
+- Tests for the new build maps, byte scan and patterns.
+
+### Fixed
+- `SMSvcHost.exe` (and any file name ending in `svchost.exe`) was reported as a fake `svchost.exe`.
+- A server that already has the fix no longer gets a High finding only because `Get-HotFix` does not list the KB.
+- Two tests failed on Windows PowerShell 5.1 or a non-English locale.
+
 ## [1.0.0] - 2026-12-10
 
 ### Added

@@ -13,7 +13,7 @@ of this project. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
    attacker infrastructure, no downloads. PRs that change system state will not be merged.
 2. **No secrets in the report.** Report *that* a key or password was found and *where*, never the
    value.
-3. **Every indicator needs a public source.** Link the vendor report, advisory or write-up and
+3. **Every indicator needs a public source** (see how sources are rated in [docs/SOURCES.md](docs/SOURCES.md)). Link the vendor report, advisory or write-up and
    give its date. No unpublished customer data, no indicators from private incidents unless they
    are cleared for publication.
 4. **Windows PowerShell 5.1 compatible.** No PowerShell 7-only syntax (`??`, `?.`, ternary

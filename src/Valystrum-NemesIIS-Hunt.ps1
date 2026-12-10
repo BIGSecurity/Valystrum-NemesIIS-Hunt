@@ -28,11 +28,11 @@
 
 .NOTES
     Product:   Valystrum NemesIIS Hunt
-    Version:   1.0.0
+    Version:   1.1.0
     Copyright: (c) 2026 Valystrum and contributors
     License:   MIT (see LICENSE)
     Project:   valystrum-nemesiis-hunt - contributions welcome, see CONTRIBUTING.md
-    IoC sources: Field Effect, Rapid7, Tenable public reporting.
+    IoC sources: Microsoft MSRC, Field Effect, Rapid7, Huntress, Acronis TRU and others. See docs/SOURCES.md.
     NEMESIIS-HUNT-SELF  (marker: lets the script ignore its own PowerShell script-block log entries)
     Severity: High = matches a published IoC, investigate as a compromise.
               Medium = suspicious, needs review.  Info = context.
@@ -63,11 +63,17 @@ $IocIPs = @(
     '38.33.137.165',
     # Field Effect: payload / C2 hosts (incl. ones it cites from Sophos and other researchers)
     '149.104.111.71','179.43.175.22','45.248.9.172','45.86.68.64','132.243.175.158',
-    '129.226.91.205','38.102.85.181','45.39.198.18'
+    '129.226.91.205','38.102.85.181','45.39.198.18',
+    # Huntress IOC CSV (2026-12-10): miner / loader / webshell hosts
+    '180.71.194.241','134.255.225.217','38.242.137.130','104.243.43.115','149.56.17.168','59.96.60.100',
+    # Acronis TRU advisory (2026-12-10): Cobalt Strike C2, password stealer, implant and miner hosts
+    '95.179.136.140','144.31.6.10','130.94.109.54','182.255.88.100','2.57.122.129','130.94.92.168','151.2.181.218'
 )
 $IocDomains = @(
     '179.43.175.22.nip.io','filebin.net','td-pool-01.f1push-eino.workers.dev','gulf.moneroocean.stream',
-    'moneroocean.stream','888317.xyz','kaquanhao.oss-cn-hongkong.aliyuncs.com','c05.45-39-198-18.sslip.io'
+    'moneroocean.stream','888317.xyz','kaquanhao.oss-cn-hongkong.aliyuncs.com','c05.45-39-198-18.sslip.io',
+    'un.info.np','pub-9156483da38d45109355f96a7ae12cc1.r2.dev',
+    'webcast-lou-operating-fellowship.trycloudflare.com','friend-longest-interested-clients.trycloudflare.com'
 )
 $IocHashes = @{
     '49802358d111c1e28a9919f50cc3e42f146381ec27bf3135c32035866ff3f377' = 'Wmdrb - Cobalt Strike loader (Rapid7)'
@@ -77,16 +83,70 @@ $IocHashes = @{
     '64e12790ce9c2034a88f5ab07bbce5ff7f44a0709e06b908a52df239b0ab8cdb' = 'WINMM.dll - side-loaded payload (Field Effect)'
     '9783cdd475c54ec21a035b5035c80329fa14be830c71c7c133de06ed98ad86d8' = 'zoom.exe used for DLL side-loading (legit signed binary; suspicious outside Zoom install)'
     'a976f0d51770b827dc18a34203d5553d09c95834183e8a614b648ce5f8963e01' = 'config_oegzvp.tmp - encrypted payload (Field Effect)'
+    # Huntress IOC CSV 2026-12-10
+    '1a7e72ba208a6bf250530ff5b7796fda7aa23fb7db9ddcde0f894675b48529c0' = 'recovery-stage.ps1 (Huntress)'
+    '1e2d3265e4b6eb47f79a5b0aa7c81e809aece78f302b328054dce44be4e11e96' = 'Administrator_svc.ps1 (Huntress)'
+    '3759c83512fb5e5012177285393a5ddcc3b221ca426373da997d5dd7dc029adb' = 'batch script that installs the netsrv miner (Huntress)'
+    '5ca0e85ccae777ee3e0ffcf3588bc7fe03229753f4e9e49331426ef7a28c1257' = 'NukeRAT payload from kaquanhao OSS (Huntress)'
+    '904f2ba6d5a4d7d1987170f87d21b6d8c2cb32dc17bb2a3576e168ea2fd6dbb9' = 'EfsRuntime.cs.gz (Huntress)'
+    '90a17fd47fe1042cd86ae32fba8d9a5ccdef6162578d9c384fe534112700fb64' = 'Invoke-ConPtyShell.ps1 (Huntress)'
+    '99d8cac47b4375cc521d625fdbb3ef80dd735fb0b698c79b5d43dac1fb974820' = 'ASPX web shell (Huntress)'
+    '9a8e9d587b570d4074f1c8317b163aa8d0c566efd88f294d9d85bc7776352a28' = 'godpotato-net4.exe (Huntress)'
+    '9b37d451a5ff56a337a5398713326e98b07f70c672e3a1fd642dfc68a016d97b' = 'agent-windows-stable Rust miner dropper (Huntress)'
+    'a50d9954c0a50e5804065a8165b18571048160200249766bfa2f75d03c8cb6d0' = 'malicious svchost.exe (Huntress)'
+    '7ae476e5512cfc5a1b8e43047ffd4e9d04b0e5d4ba80db5e1c0f3c99f655ebfe' = 'FinalNimAgent.exe (Huntress)'
+    '0d3f761873a729132988c52770e8aa379724e582bf37fc917c07e05bed1a7fa3' = 'tesst.json miner config (Huntress)'
+    'a07b4c8cb8c9703ea2a93e02f8e37c18b2c1ded8a01c35061abc8aafd6749636' = 'listed in the Huntress IOC CSV without a description'
+    # Huntress + Acronis TRU (netsrv.exe / netsvc.exe miner, two builds)
+    '30f1d6969e87afd2412be26dcd1bf2327345a76f718c40bddd5691f6123d28a2' = 'netsrv.exe / netsvc.exe miner, build 1 (Huntress, Acronis)'
+    '29034afdc04c9ba19b0c14c4f62ac3adecebd161366f4dcb511f170b47bc4faa' = 'netsrv.exe / netsvc.exe miner, build 2 (Huntress, Acronis)'
+    # Acronis TRU advisory 2026-12-10
+    'd41acb9630a515b755b0bd6d4206c918ac701d14f8ed506f253a3aa0a669bb15' = 'XMRig miner w01cf.exe (Acronis)'
+    'df5468167984d614cec6098674b7605c0fd19d6028c932d1565e2d13392a63b5' = 'web-shell writer exi6jlu.exe (Acronis)'
+    '958313a5d79f9746dfc993f86b27f14a5b1afde8828c4ce6b1a250317eb2a93e' = 'self-reinstalling implant winsvc.exe / v8agent.exe (Acronis)'
+    'a7692814db37ec6303d619f95f42d0448986cd588cd896613f4cc2111a983e53' = 'password-stealer agent p.ps1 (Acronis)'
+    'b4997b6a00218a8294a8e43de523380abcf70da14fe68ea6ee3ff9935fab92fe' = 'small PowerShell stager b\p.ps1 (Acronis)'
 }
-# December 8, 2026 .NET Framework fixes for Windows Server (Rapid7 table). Windows 10/11: see Microsoft's advisory.
+# December 8, 2026 .NET Framework fixes, from Microsoft's MSRC update guide (CVE-2026-142748, revision 2.1).
+# Windows Server 2012 / 2012 R2 have no row: Microsoft lists no fix for them.
 $FixKBs = @{
     'KB5134786' = 'Server 2016 / Win10 1607, .NET 3.5 + 4.6.2-4.7.2 (in cumulative update)'
-    'KB5137295' = 'Server 2016, .NET 4.8'
-    'KB5137290' = 'Server 2019, .NET 3.5 + 4.7.2'
-    'KB5137289' = 'Server 2019, .NET 3.5 + 4.8'
+    'KB5137295' = 'Server 2016 / Win10 1607, .NET 4.8'
+    'KB5137290' = 'Server 2019 / Win10 1809, .NET 3.5 + 4.7.2'
+    'KB5137289' = 'Server 2019 / Win10 1809, .NET 3.5 + 4.8'
     'KB5137287' = 'Server 2022, .NET 3.5 + 4.8'
     'KB5137284' = 'Server 2022, .NET 3.5 + 4.8.1'
-    'KB5137282' = 'Server 2025, .NET 3.5 + 4.8.1'
+    'KB5137282' = 'Server 2025 / Win11 24H2 / 25H2, .NET 3.5 + 4.8.1'
+    'KB5137288' = 'Win10 21H2 / 22H2, .NET 3.5 + 4.8'
+    'KB5137285' = 'Win10 21H2 / 22H2, .NET 3.5 + 4.8.1'
+    'KB5137286' = 'Win11 23H2, .NET 3.5 + 4.8.1'
+    'KB5137297' = 'Win11 26H1, .NET 4.8.1'
+    'KB5138063' = 'Win11 26H1, .NET 3.5'
+    'KB5137299' = 'Win11 26H2, .NET 3.5 + 4.8.1'
+}
+# Minimum fixed System.Web.dll for the installed .NET 4.x release (MSRC fixed-build column).
+# Release numbers: 4.6.2 = 394802, 4.7.2 = 461808, 4.8 = 528040, 4.8.1 = 533320.
+function Get-FixedWebBuild {
+    param([int]$Release)
+    if ($Release -ge 533320) { [version]'4.8.9366.0' }
+    elseif ($Release -ge 528040) { [version]'4.8.4813.0' }
+    elseif ($Release -ge 394802) { [version]'4.7.4152.0' }
+}
+# Minimum fixed .NET 3.5 (CLR 2.0) System.Web.dll; it depends on the Windows release.
+function Get-FixedWebBuild35 {
+    param([int]$OsBuild)
+    if ($OsBuild -le 14393) { [version]'2.0.50727.8990' }
+    elseif ($OsBuild -le 17763) { [version]'2.0.50727.9077' }
+    else { [version]'2.0.50727.9192' }
+}
+# Four-part numeric file version (FileVersion strings carry a "built by" suffix that [version] cannot parse).
+function Get-FileBuild([System.Diagnostics.FileVersionInfo]$Info) {
+    [version]::new($Info.FileMajorPart, $Info.FileMinorPart, $Info.FileBuildPart, $Info.FilePrivatePart)
+}
+# Generated exploit code left by the public marker PoC (Huntress YARA description). Checks ASCII and both UTF-16 alignments.
+function Test-PocBytes([byte[]]$Bytes) {
+    $t = [Text.Encoding]::ASCII.GetString($Bytes) + [Text.Encoding]::Unicode.GetString($Bytes) + $(if ($Bytes.Length -gt 1) { [Text.Encoding]::Unicode.GetString($Bytes, 1, $Bytes.Length - 1) })
+    $t -match 'NEMESIIS-RCE:|X-NemesIIS'
 }
 
 $IpRegex     = '(?<![\d.])(' + (($IocIPs | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')(?![\d.])'
@@ -99,13 +159,19 @@ $CmdRegex = @(
     '-f\s*\[char\]47', 'findstr\s+/i\s+"?physicalPath', '@@[0-9a-fA-F]{10}:\d+:[BE]@@',
     'echo HG[0-9a-fA-F]{8}', 'echo NMT\d', 'hdbnljaf', 'filebin', '169\.254\.169\.254',
     'metadata\.google\.internal', 'wlan show profiles', 'avkiller', 'winsvc\.exe', 'svchost\.exe"?\s+--(bypass|nosb)',
-    'AGHelper', 'nm-helper', 'v8agent', 'Swagger/(Display|Define)/ver2', 'AWS_ACCESS_KEY_ID', 'DATABASE_URL'
+    'AGHelper', 'nm-helper', 'v8agent', 'Swagger/(Display|Define)/ver2', 'AWS_ACCESS_KEY_ID', 'DATABASE_URL',
+    'EdgeComponentStaging', 'ProgramData\\netsvc', 'set /a \d{6,}-1'
 ) -join '|'
-$CmdRegex = "$CmdRegex|$IpRegex|$DomainRegex"
+# Machine-key theft (Field Effect, Rapid7, Huntress): file search, registry, appcmd / aspnet_regiis, in-process reflection
+$MachineKeyRx = 'AutoGenKey|c:"?machineKey|findstr.*machineKey|appcmd(\.exe)?["]?\s+list\s+config\s+.*machineKey|aspnet_regiis(\.exe)?["]?\s+-pdf?\s+.*machineKey|GetApplicationConfig|ValidationKeyInternal|DecryptionKeyInternal|s_autogenKeys'
+# Unicode quotes and line separators used by the exploit, as IIS may log them: decoded, %-encoded, %u-encoded,
+# or replaced by "?" (Field Effect: IIS logs can replace Unicode characters with "?").
+$QuoteRx = '%e2%80%9[cd]|%ef%bc%82|%e2%80%a[89]|%u201[cd]|[' + (([char[]](0x201C, 0x201D, 0xFF02, 0x2028, 0x2029)) -join '') + ']|\s/:\S{0,3},1\)'
+$CmdRegex = "$CmdRegex|$MachineKeyRx|$IpRegex|$DomainRegex"
 $SelfRx = 'NemesIIS-Hunt|Hunt-NemesIIS'   # this script's own file name; never report it
 
 # Paths where legitimate services/tasks rarely live
-$SuspPath = '\\Windows\\Temp\\|\\AppData\\Local\\Temp\\|\\ProgramData\\[^\\]+\.exe|\\Users\\Public\\|\\inetpub\\|winsvc\.exe|nm-helper|\\gp\.exe|\\svc\.exe|iis2\.exe|AGHelper|powershell(\.exe)?["]?\s+.*-(enc|e |encodedcommand|w hidden|windowstyle hidden)|certutil|mshta|-EncodedCommand'
+$SuspPath = '\\Windows\\Temp\\|\\AppData\\Local\\Temp\\|\\ProgramData\\[^\\]+\.exe|\\ProgramData\\(netsvc|\.k-)|EdgeComponentStaging|\\Users\\Public\\|\\inetpub\\|winsvc\.exe|nm-helper|\\gp\.exe|\\svc\.exe|iis2\.exe|AGHelper|powershell(\.exe)?["]?\s+.*-(enc|e |encodedcommand|w hidden|windowstyle hidden)|certutil|mshta|-EncodedCommand'
 
 # ----------------------------------------------------------------- helpers
 $Findings = New-Object System.Collections.Generic.List[object]
@@ -152,7 +218,7 @@ function Test-FileIoc([string]$Path, [string]$Context) {
     } catch {}
 }
 
-Write-Host "Valystrum NemesIIS Hunt v1.0.0 - Copyright (c) 2026 Valystrum and contributors - MIT License" -ForegroundColor Cyan
+Write-Host "Valystrum NemesIIS Hunt v1.1.0 - Copyright (c) 2026 Valystrum and contributors - MIT License" -ForegroundColor Cyan
 Write-Host "NemesIIS (CVE-2026-142748) hunt on $env:COMPUTERNAME - window $($Since.ToString('yyyy-MM-dd')) to now" -ForegroundColor Cyan
 
 # ================================================================= 1. Patch status
@@ -161,19 +227,38 @@ $os = Get-CimInstance Win32_OperatingSystem
 Add-Finding 'Patch' 'Info' "OS: $($os.Caption) build $($os.BuildNumber)"
 $ndp = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full' -ErrorAction SilentlyContinue
 if ($ndp) { Add-Finding 'Patch' 'Info' ".NET Framework 4.x: version $($ndp.Version), release $($ndp.Release)" }
-foreach ($fw in 'Framework64', 'Framework') {
-    $sw = "$env:windir\Microsoft.NET\$fw\v4.0.30319\System.Web.dll"
-    if (Test-Path -LiteralPath $sw) { Add-Finding 'Patch' 'Info' "$fw System.Web.dll file version: $((Get-Item -LiteralPath $sw).VersionInfo.FileVersion)" }
+if ($os.Caption -match 'Server 2012') {
+    Add-Finding 'Patch' 'High' "$($os.Caption): Microsoft lists no fix for Windows Server 2012 / 2012 R2. Isolate it from untrusted networks and migrate (Field Effect, Acronis)."
 }
-Add-Finding 'Patch' 'Info' 'Fixed .NET builds: 4.6.2-4.7.2 -> 4.7.4152.0 | 4.8 -> 4.8.4813.0 | 4.8.1 -> 4.8.9366.0 (4.8.10011.0 on Win11 26H2)'
+# The file build is authoritative. Some fix KBs never show in the installed-update list (Field Effect).
+$buildOk = $null
+foreach ($fw in 'Framework64', 'Framework') {
+    foreach ($ver in 'v4.0.30319', 'v2.0.50727') {
+        $sw = "$env:windir\Microsoft.NET\$fw\$ver\System.Web.dll"
+        if (-not (Test-Path -LiteralPath $sw)) { continue }
+        $have = Get-FileBuild (Get-Item -LiteralPath $sw).VersionInfo
+        $need = if ($ver -eq 'v2.0.50727') { Get-FixedWebBuild35 ([int]$os.BuildNumber) } elseif ($ndp.Release) { Get-FixedWebBuild ([int]$ndp.Release) }
+        if (-not $need) { Add-Finding 'Patch' 'Info' "$fw $ver System.Web.dll $have (no fixed build known for this release)"; continue }
+        if ($have -ge $need) { Add-Finding 'Patch' 'Info' "$fw $ver System.Web.dll $have is at or above the fixed build $need"; if ($null -eq $buildOk) { $buildOk = $true } }
+        else { Add-Finding 'Patch' 'High' "$fw $ver System.Web.dll $have is BELOW the fixed build ${need}: the December 2026 .NET update is missing"; $buildOk = $false }
+    }
+}
 $hotfixes = @(Get-HotFix -ErrorAction SilentlyContinue)
 $installedFix = @($hotfixes | Where-Object { $FixKBs.ContainsKey($_.HotFixID) })
 if ($installedFix.Count) {
     foreach ($h in $installedFix) { Add-Finding 'Patch' 'Info' "Fix installed: $($h.HotFixID) ($($FixKBs[$h.HotFixID])) on $($h.InstalledOn)" }
 } else {
     $recent = ($hotfixes | Where-Object { $_.InstalledOn -and $_.InstalledOn -ge $Since } | ForEach-Object { $_.HotFixID }) -join ', '
-    Add-Finding 'Patch' 'High' "No Windows Server Dec-2026 .NET fix KB found ($($FixKBs.Keys -join ', ')). Updates installed since $($Since.ToString('yyyy-MM-dd')): [$recent]. On Windows 10/11 or if .NET updates are not listed by Get-HotFix, verify against Microsoft's advisory."
+    $sev = if ($buildOk -eq $true) { 'Info' } else { 'Medium' }
+    Add-Finding 'Patch' $sev "No Dec-2026 .NET fix KB found in the installed-update list ($($FixKBs.Keys -join ', ')). Updates installed since $($Since.ToString('yyyy-MM-dd')): [$recent]. The System.Web.dll build above decides."
 }
+# An installed update does nothing until the restart: the old System.Web.dll stays loaded (Field Effect, Acronis, Huntress).
+$pending = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending',
+             'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') | Where-Object { Test-Path -LiteralPath $_ }
+$afterBoot = @($installedFix | Where-Object { $_.InstalledOn -and $_.InstalledOn -gt $os.LastBootUpTime.Date })
+if ($afterBoot) { Add-Finding 'Patch' 'High' "Fix $($afterBoot.HotFixID -join ', ') was installed after the last boot ($($os.LastBootUpTime)). The old System.Web.dll is still running: restart the server." }
+elseif ($pending) { Add-Finding 'Patch' 'Medium' 'A restart is pending. If it belongs to the .NET update, the old System.Web.dll is still running: restart the server.' }
+Add-Finding 'Patch' 'Info' "Last boot: $($os.LastBootUpTime). Compare it with the update install time."
 Add-Finding 'Patch' 'Info' 'Also install the December Windows cumulative update (fixes the related HTTP.sys bug CVE-2026-145705 "IIS2Bleed").'
 
 # ================================================================= 2. Windows services
@@ -190,7 +275,7 @@ foreach ($e in Get-Evt -LogName 'Security' -Id 4697) {
 foreach ($s in Get-CimInstance Win32_Service -ErrorAction SilentlyContinue) {
     $pn = [string]$s.PathName
     if (-not $pn) { continue }
-    $fakeSvchost = ($pn -match 'svchost\.exe') -and ($pn -notmatch '\\(System32|SysWOW64)\\svchost\.exe')
+    $fakeSvchost = ($pn -match '(\\|^"?)svchost\.exe') -and ($pn -notmatch '\\(System32|SysWOW64)\\svchost\.exe')   # anchored: SMSvcHost.exe is legitimate
     if ($fakeSvchost -or $pn -match $SuspPath -or $pn -match $CmdRegex) {
         Add-Finding 'Suspicious service' 'High' "$($s.Name) [$($s.State)/$($s.StartMode) as $($s.StartName)]: $pn"
     }
@@ -206,7 +291,8 @@ foreach ($s in Get-CimInstance Win32_Service -ErrorAction SilentlyContinue) {
 Write-Section '3. Persistence: scheduled tasks, Run keys, Startup folder'
 foreach ($t in Get-ScheduledTask -ErrorAction SilentlyContinue) {
     $acts = (@($t.Actions) | ForEach-Object { ("{0} {1}" -f $_.Execute, $_.Arguments).Trim() }) -join ' ; '
-    if ($t.TaskName -in 'WinComponent', 'WinUpdate', 'WinWatchdog') {
+    # MicrosoftEdgeUpdateTask<4 hex> is Huntress's lookalike; the real ones end in MachineCore / MachineUA / User...
+    if ($t.TaskName -in 'WinComponent', 'WinUpdate', 'WinWatchdog' -or $t.TaskName -match '^MicrosoftEdgeUpdateTask[0-9a-f]{4}$') {
         Add-Finding 'Scheduled task (IoC name)' 'High' "$($t.TaskPath)$($t.TaskName) [$($t.State)]: $acts"
     } elseif ($acts -and ($acts -match $SuspPath -or $acts -match $CmdRegex)) {
         Add-Finding 'Suspicious scheduled task' 'Medium' "$($t.TaskPath)$($t.TaskName) [$($t.State)]: $acts"
@@ -243,16 +329,38 @@ foreach ($k in $runKeys) {
         elseif ($v -match $SuspPath -or $v -match $CmdRegex) { Add-Finding 'Suspicious Run key' 'Medium' "$k : $($p.Name) = $v" }
     }
 }
-$startup = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp"
-if (Test-Path -LiteralPath "$startup\WinComponent.lnk") { Add-Finding 'Startup shortcut (IoC)' 'High' "$startup\WinComponent.lnk" }
-foreach ($f in Get-ChildItem -LiteralPath $startup -File -Force -ErrorAction SilentlyContinue) {
-    if ($f.Name -ne 'WinComponent.lnk' -and $f.LastWriteTime -ge $Since) { Add-Finding 'New Startup item' 'Medium' "$($f.FullName) ($($f.LastWriteTime))" }
+$startupDirs = @("$env:ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp") +
+    @(Get-Item -Path "$env:SystemDrive\Users\*\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup" -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+foreach ($startup in $startupDirs) {
+    foreach ($f in Get-ChildItem -LiteralPath $startup -File -Force -ErrorAction SilentlyContinue) {
+        if ($f.Name -in 'WinComponent.lnk', 'MicrosoftEdgeUpdate.cmd' -or $f.Name -match '^[0-9a-f]{8}_svc\.cmd$') { Add-Finding 'Startup item (IoC)' 'High' "$($f.FullName) ($($f.LastWriteTime))" }
+        elseif ($f.LastWriteTime -ge $Since) { Add-Finding 'New Startup item' 'Medium' "$($f.FullName) ($($f.LastWriteTime))" }
+    }
 }
 foreach ($e in Get-Evt -LogName 'Security' -Id 4720) {
     $d = Get-EvtData $e
-    Add-Finding 'Local account created (4720)' 'Medium' ("{0} | {1} | by {2}" -f $e.TimeCreated, $d['TargetUserName'], $d['SubjectUserName'])
+    $sev = if ($d['TargetUserName'] -match '^svc_iis') { 'High' } else { 'Medium' }   # Acronis: hidden admin created via GodPotato
+    Add-Finding 'Local account created (4720)' $sev ("{0} | {1} | by {2}" -f $e.TimeCreated, $d['TargetUserName'], $d['SubjectUserName'])
 }
+foreach ($e in Get-Evt -LogName 'Security' -Id 4732) {
+    $d = Get-EvtData $e
+    if ($d['TargetUserName'] -in 'Administrators', 'Remote Desktop Users') {
+        Add-Finding 'Added to local group (4732)' 'Medium' ("{0} | {1} -> {2} | by {3}" -f $e.TimeCreated, $d['MemberName'], $d['TargetUserName'], $d['SubjectUserName'])
+    }
+}
+try { foreach ($u in Get-LocalUser -Name 'svc_iis*' -ErrorAction Stop) { Add-Finding 'Local account svc_iis* (IoC)' 'High' "$($u.Name) enabled=$($u.Enabled) last logon $($u.LastLogon)" } } catch {}
 try { foreach ($m in Get-LocalGroupMember -Group Administrators -ErrorAction Stop) { Add-Finding 'Local Administrators' 'Info' "$($m.Name) ($($m.ObjectClass))" } } catch {}
+
+# Defender exclusions: attackers exclude their own folder before downloading the payload (Acronis)
+$DefExclRx = 'netsvc|ProgramData\\pwsh\.exe|ProgramData\\\.k-|EdgeComponentStaging|\\Windows\\Temp|\\Users\\Public|\\AppData\\Local\\Temp'
+try {
+    $mp = Get-MpPreference -ErrorAction Stop
+    foreach ($x in @($mp.ExclusionPath) + @($mp.ExclusionProcess)) {
+        if (-not $x -or $x -match '^N/A') { continue }   # "N/A: Must be an administrator" when not elevated
+        $sev = if ($x -match $DefExclRx) { 'High' } else { 'Info' }
+        Add-Finding 'Defender exclusion' $sev "$x$(if ($sev -eq 'Info') { ' (review: was it added by you?)' })"
+    }
+} catch {}
 
 # ================================================================= 4. Dropped files
 Write-Section '4. Dropped files and hashes'
@@ -260,7 +368,10 @@ $fixedPaths = @(
     "$env:ProgramData\winsvc.exe", "$env:SystemDrive\Users\Public\AGHelper_x64.exe",
     "$env:windir\Temp\svc.exe", "$env:windir\Temp\p.ps1", "$env:windir\Temp\s.b64", "$env:windir\Temp\gp.exe",
     "$env:windir\Temp\svchost.exe", "$env:windir\Temp\iis2.exe", "$env:windir\Temp\nm-helper.exe",
-    "$env:windir\Temp\winsvc.exe", "$env:windir\Temp\cve.exe", "$env:windir\Temp\install.ps1"
+    "$env:windir\Temp\winsvc.exe", "$env:windir\Temp\cve.exe", "$env:windir\Temp\install.ps1",
+    # Huntress, Acronis, Kaseya
+    "$env:ProgramData\netsvc", "$env:ProgramData\b.bat", "$env:ProgramData\pwsh.exe", "$env:ProgramData\b\p.ps1",
+    "$env:windir\Temp\b.dat", "$env:SystemDrive\Users\Public\ws.b64", "$env:SystemDrive\Users\Public\pot.ps1"
 )
 foreach ($p in $fixedPaths) {
     if (Test-Path -LiteralPath $p) { Add-Finding 'IoC file present' 'High' "$p ($((Get-Item -LiteralPath $p -Force).LastWriteTime))"; Test-FileIoc $p 'IoC path' }
@@ -269,7 +380,7 @@ $tempDirs = @("$env:windir\Temp")
 $tempDirs += @(Get-Item -Path "$env:SystemDrive\Users\*\AppData\Local\Temp" -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
 $tempDirs += @(Get-Item -Path "$env:windir\ServiceProfiles\*\AppData\Local\Temp" -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
 $tempDirs = $tempDirs | Where-Object { $_ } | Select-Object -Unique
-$TempNameRegex = '^(o_[A-Za-z0-9]{6}\.txt|KB\d+\.tmp|s\.b64|p\.ps1|svc\.exe|svchost\.exe|gp\.exe|iis2\.exe|nm-helper\.exe|winsvc\.exe|cve\.exe|nw\.exe|install\.ps1|zz_probe\.txt|nmx_[0-9a-fA-F]{8}\.txt|hdbnljaf.*|o|e|WINMM\.dll|zoom\.exe|config_oegzvp\.tmp|avkiller.*\.zip|a\.zip)$'
+$TempNameRegex = '^(o_[A-Za-z0-9]{6}\.txt|KB\d+\.tmp|s\.b64|p\.ps1|svc\.exe|svchost\.exe|gp\.exe|iis2\.exe|nm-helper\.exe|winsvc\.exe|cve\.exe|nw\.exe|install\.ps1|zz_probe\.txt|nmx_[0-9a-fA-F]{8}\.txt|hdbnljaf.*|o|e|WINMM\.dll|zoom\.exe|config_oegzvp\.tmp|avkiller.*\.zip|a\.zip|b\.bat|b\.dat|netsrv\.exe|netsvc\.exe|m15\.dll|install-1\.bat)$'
 foreach ($td in $tempDirs) {
     foreach ($f in Get-ChildItem -LiteralPath $td -Recurse -Depth 2 -File -Force -ErrorAction SilentlyContinue) {
         $recent = ($f.LastWriteTime -ge $Since -or $f.CreationTime -ge $Since)
@@ -302,6 +413,12 @@ if (Test-Path -LiteralPath $ahc) {
         [xml]$cfg = Get-Content -LiteralPath $ahc -Raw -ErrorAction Stop
         foreach ($vd in $cfg.SelectNodes('//virtualDirectory')) { if ($vd.physicalPath) { $webRoots.Add([Environment]::ExpandEnvironmentVariables($vd.physicalPath)) } }
         foreach ($lf in $cfg.SelectNodes('//sites//logFile')) { if ($lf.directory) { $logDirs.Add([Environment]::ExpandEnvironmentVariables($lf.directory)) } }
+        # IIS-module persistence (Field Effect, SRA): native modules outside Windows / Program Files, or a config changed in the window
+        foreach ($gm in $cfg.SelectNodes('//globalModules/add')) {
+            $img = [Environment]::ExpandEnvironmentVariables([string]$gm.image)
+            if ($img -and $img -notmatch ('^' + [regex]::Escape($env:SystemDrive) + '\\(Windows|Program Files)')) { Add-Finding 'IIS native module' 'Medium' "$($gm.name): $img" }
+        }
+        if ((Get-Item -LiteralPath $ahc).LastWriteTime -ge $Since) { Add-Finding 'IIS config changed' 'Medium' "$ahc modified $((Get-Item -LiteralPath $ahc).LastWriteTime): review new modules, handlers and machineKey entries" }
         $mk = (Select-String -LiteralPath $ahc -Pattern 'machineKey' -SimpleMatch -ErrorAction SilentlyContinue | Measure-Object).Count
         if ($mk) { Add-Finding 'machineKey in applicationHost.config' 'Info' 'Explicit machine keys defined: rotate them if this server shows any High finding.' }
     } catch { Add-Finding 'IIS config' 'Info' "Could not parse $ahc : $($_.Exception.Message)" }
@@ -315,7 +432,8 @@ foreach ($r in $webRoots) {
         if ($f.Name -eq 'zz_probe.txt') { Add-Finding 'Write probe file' 'High' $f.FullName; continue }
         if ($f.Extension -notin '.aspx', '.ashx', '.asmx', '.asax', '.ascx', '.config', '.dll', '.cshtml') { continue }
         $new = ($f.CreationTime -ge $Since -or $f.LastWriteTime -ge $Since)
-        if ($f.Name -match '^w[0-9a-fA-F]{8}\.aspx$') { Add-Finding 'Web shell name pattern' 'High' "$($f.FullName) (created $($f.CreationTime))"; continue }
+        # w<8hex> (Field Effect), _vti_<6hex> (Huntress, in aspnet_client / system_web / Config / App_Start), svc_<6> (Kaseya)
+        if ($f.Name -match '^(w[0-9a-fA-F]{8}|_vti_[0-9a-fA-F]{6}|svc_[0-9a-zA-Z]{6})\.aspx$') { Add-Finding 'Web shell name pattern' 'High' "$($f.FullName) (created $($f.CreationTime))"; continue }
         if ($new) {
             $sev = 'Medium'
             if ($f.Extension -in '.aspx', '.ashx', '.asmx' -and $f.Length -lt 1MB) {
@@ -330,10 +448,14 @@ foreach ($r in $webRoots) {
 Write-Section '6. IIS and HTTPERR logs'
 $logPatterns = [ordered]@{
     'Attacker IP (IoC)'                  = @{ Sev = 'High';   Rx = $IpRegex }
-    'Encoded smart quotes %e2%80%9c/9d'  = @{ Sev = 'High';   Rx = '%e2%80%9[cd]' }
+    'Unicode quotes / line separators'   = @{ Sev = 'High';   Rx = $QuoteRx }
     'WinSxS default.aspx (public PoC)'   = @{ Sev = 'High';   Rx = 'winsxs.*default\.aspx' }
-    'Web shell request w<8hex>.aspx'     = @{ Sev = 'High';   Rx = '/w[0-9a-f]{8}\.aspx' }
-    '"..." path segment'                 = @{ Sev = 'Medium'; Rx = '(/|%2f)\.\.\.(/|%2f|\s)' }
+    'Web shell request'                  = @{ Sev = 'High';   Rx = '/(w[0-9a-f]{8}|_vti_[0-9a-f]{6}|svc_[0-9a-z]{6})\.aspx' }
+    'VB source in the URL'               = @{ Sev = 'High';   Rx = 'Shared(\+|%20|\s)Sub(\+|%20|\s)New|HttpContext\.Current\.Response|Sub(\+|%20)R\(__ctrl' }
+    'Command output read-back o_xxxxxx.txt' = @{ Sev = 'High'; Rx = '/o_[a-z0-9]{6}\.txt' }
+    'NemesIIS tool user agent'           = @{ Sev = 'Medium'; Rx = 'nemesiis' }
+    '"..." path segment (3+ dots)'       = @{ Sev = 'Medium'; Rx = '(/|%2f)\.{3,}(/|%2f|\s)' }
+    'URL stem of 250+ characters'        = @{ Sev = 'Medium'; Rx = '(?<=\s)/\S{249,}(?=\s)' }
     'Very long repeated character'       = @{ Sev = 'Medium'; Rx = '([^\s])\1{150,}' }
     'Cookieless session segment (S(..))' = @{ Sev = 'Medium'; Rx = '/\((S|A|F|X)\([^)\s]*\)\)' }
 }
@@ -355,7 +477,8 @@ if ($logFiles.Count) {
 
 # ================================================================= 7. Event logs: process creation, PowerShell, file audit
 Write-Section '7. Event logs (4688, Sysmon, PowerShell, 4663)'
-$ShellChild = '\\(cmd|powershell|pwsh|whoami|certutil|findstr|reg|curl|net|net1|ipconfig|systeminfo|tasklist|hostname|netsh|schtasks|csc|bitsadmin|mshta|rundll32|wmic|nltest|arp|ping|ver|cscript|wscript)\.exe$'
+$ShellChild = '\\(cmd|powershell|pwsh|whoami|certutil|findstr|reg|curl|net|net1|ipconfig|systeminfo|tasklist|hostname|netsh|schtasks|csc|bitsadmin|mshta|rundll32|wmic|nltest|arp|ping|ver|cscript|wscript|netstat|route|appcmd|aspnet_regiis)\.exe$'
+$CompilerShell = '\\(vbc|csc)\.exe$'   # a compiler that starts a shell is not normal on a web server (SRA)
 $n4688 = 0
 foreach ($e in Get-Evt -LogName 'Security' -Id 4688) {
     $n4688++
@@ -365,6 +488,8 @@ foreach ($e in Get-Evt -LogName 'Security' -Id 4688) {
     if ($parent -match '\\w3wp\.exe$' -or $cl -match $CmdRegex) {
         $sev = if ($cl -match $CmdRegex -or $img -match $ShellChild) { 'High' } else { 'Medium' }
         Add-Finding 'Process (4688)' $sev ("{0} | parent={1} | {2} | {3}" -f $e.TimeCreated, $parent, $img, $cl)
+    } elseif ($parent -match $CompilerShell -and $img -match '\\(cmd|powershell|pwsh)\.exe$') {
+        Add-Finding 'Compiler started a shell (4688)' 'Medium' ("{0} | parent={1} | {2} | {3}" -f $e.TimeCreated, $parent, $img, $cl)
     }
 }
 Add-Finding 'Process audit' 'Info' "$n4688 process-creation (4688) events since $($Since.ToString('yyyy-MM-dd')). 0 = process auditing is off; enable it with command-line logging."
@@ -377,6 +502,8 @@ foreach ($e in Get-Evt -LogName 'Microsoft-Windows-Sysmon/Operational' -Id 1, 3,
             if ($d['ParentImage'] -match '\\w3wp\.exe$' -or $d['CommandLine'] -match $CmdRegex) {
                 $sev = if ($d['CommandLine'] -match $CmdRegex -or $d['Image'] -match $ShellChild) { 'High' } else { 'Medium' }
                 Add-Finding 'Sysmon process' $sev ("{0} | parent={1} | {2} | {3}" -f $e.TimeCreated, $d['ParentImage'], $d['Image'], $d['CommandLine'])
+            } elseif ($d['ParentImage'] -match $CompilerShell -and $d['Image'] -match '\\(cmd|powershell|pwsh)\.exe$') {
+                Add-Finding 'Compiler started a shell (Sysmon)' 'Medium' ("{0} | parent={1} | {2} | {3}" -f $e.TimeCreated, $d['ParentImage'], $d['Image'], $d['CommandLine'])
             }
         }
         3 { if ($d['DestinationIp'] -match "^$IpRegex$") { Add-Finding 'Sysmon network to IoC IP' 'High' ("{0} | {1} -> {2}:{3}" -f $e.TimeCreated, $d['Image'], $d['DestinationIp'], $d['DestinationPort']) } }
@@ -425,6 +552,20 @@ foreach ($p in $procs) {
 foreach ($w in $w3) {
     $pool = if ("$($w.CommandLine)" -match '-ap\s+"([^"]+)"') { $Matches[1] } else { '?' }
     Add-Finding 'IIS worker process' 'Info' "PID $($w.ProcessId) app pool '$pool'"
+    # Loaded modules: the pool may still run the pre-patch System.Web.dll after an update (Field Effect), and injected
+    # IIS modules load from odd places (Huntress m15.dll). Needs an elevated 64-bit shell. Lab-validate before trusting.
+    try {
+        foreach ($m in (Get-Process -Id $w.ProcessId -ErrorAction Stop).Modules) {
+            if ($m.ModuleName -match '^System\.Web(\.ni)?\.dll$' -and $ndp.Release) {
+                $have = Get-FileBuild $m.FileVersionInfo
+                $need = if ($have.Major -eq 2) { Get-FixedWebBuild35 ([int]$os.BuildNumber) } else { Get-FixedWebBuild ([int]$ndp.Release) }
+                if ($need -and $have -lt $need) { Add-Finding 'Old System.Web loaded in w3wp.exe' 'High' "PID $($w.ProcessId) pool '$pool' runs $($m.ModuleName) $have (fixed: $need). Restart the server." }
+            }
+            if ($m.FileName -match '\\Windows\\Temp\\|\\Users\\Public\\|\\AppData\\Local\\Temp\\|\\ProgramData\\[^\\]+\.dll$') {
+                Add-Finding 'w3wp.exe module from a suspicious path' 'Medium' "PID $($w.ProcessId) pool '$pool': $($m.FileName)"
+            }
+        }
+    } catch { Write-Host "  (could not read modules of w3wp PID $($w.ProcessId): $($_.Exception.Message))" -ForegroundColor DarkGray }
 }
 try {
     foreach ($c in Get-NetTCPConnection -ErrorAction Stop) {
@@ -461,7 +602,7 @@ foreach ($td in $tempDirs) {
 
 # --- 9b. Commands that harvested keys, config or credentials (4688, Sysmon 1, PowerShell 4104)
 $Harvest = [ordered]@{
-    'ASP.NET machine keys'       = 'AutoGenKeys|c:"?machineKey|findstr.*machineKey'
+    'ASP.NET machine keys'       = $MachineKeyRx
     'IIS/.NET config files'      = '(type|copy|more|Get-Content|findstr).*(applicationHost|administration|redirection)\.config|metabase\.xml|(type|copy|Get-Content).*\\(machine|web|aspnet)\.config'
     'Stored secrets search'      = 'findstr\s+/si.*(password|secret|connectionString|api_?key|token)'
     'Cloud instance credentials' = '169\.254\.169\.254|metadata\.google\.internal|latest/api/token|metadata/identity'
@@ -497,10 +638,13 @@ foreach ($cat in $Harvest.Keys) {
 # --- 9c. Keys that exist on this server (= what must be rotated if anything above is High)
 $cfgFiles = @()
 foreach ($fw in 'Framework', 'Framework64') { foreach ($v in 'v2.0.50727', 'v4.0.30319') {
-    $cfgFiles += "$env:windir\Microsoft.NET\$fw\$v\Config\machine.config", "$env:windir\Microsoft.NET\$fw\$v\Config\web.config" } }
+    $cfgFiles += "$env:windir\Microsoft.NET\$fw\$v\Config\machine.config", "$env:windir\Microsoft.NET\$fw\$v\Config\web.config", "$env:windir\Microsoft.NET\$fw\$v\aspnet.config" } }
 foreach ($r in $webRoots) { $cfgFiles += @(Get-ChildItem -LiteralPath $r -Recurse -File -Force -Filter web.config -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }) }
 foreach ($c in ($cfgFiles | Select-Object -Unique)) {
     if (-not (Test-Path -LiteralPath $c)) { continue }
+    # Compatibility overrides that can switch off the December fix's protections (TrustedSec): an enabled one needs a look
+    $ov = @(Select-String -LiteralPath $c -Pattern 'DoNotSanitizeCodeDomPragmaFileName|UseLegacySuspiciousPhysicalPathCheck' -ErrorAction SilentlyContinue)
+    foreach ($o in $ov) { Add-Finding 'Compatibility override (may disable the fix)' 'Medium' "$c line $($o.LineNumber): $($o.Line.Trim())" }
     if (Select-String -LiteralPath $c -Pattern '<machineKey[^>]*(validationKey|decryptionKey)\s*=\s*"[0-9A-Fa-f]{16,}' -Quiet -ErrorAction SilentlyContinue) {
         $f = Get-Item -LiteralPath $c
         $sev = if ($f.LastWriteTime -ge $Since) { 'High' } else { 'Medium' }   # changed in window = attacker may have planted own key
@@ -538,7 +682,7 @@ foreach ($td in $tempDirs) {
 }
 
 # IIS logs: how much data went back to attacker IPs / exploit requests, and were staged files downloaded?
-$exploitRx = '%e2%80%9[cd]|winsxs.*default\.aspx|/w[0-9a-f]{8}\.aspx'
+$exploitRx = "$QuoteRx|winsxs.*default\.aspx|/(w[0-9a-f]{8}|_vti_[0-9a-f]{6}|svc_[0-9a-z]{6})\.aspx"
 $stagedRx = if ($staged.Count) { '(' + (($staged | ForEach-Object { [regex]::Escape($_.Name) }) -join '|') + ')' } else { $null }
 $pat = "^#Fields:|$IpRegex|$exploitRx" + $(if ($stagedRx) { "|$stagedRx" } else { '' })
 $stats = @{}; $noBytes = $false
@@ -603,7 +747,20 @@ try {
     }
 } catch {}
 
-Add-Finding 'Keys/exfil note' 'Info' 'Code running inside w3wp.exe can read web.config and keys without starting a process, so no 9b hits does not prove keys are safe. On any server with a High finding: patch, then rotate all machine keys (explicit + AutoGenKeys), connection strings and service passwords, and invalidate sessions.'
+# --- 9f. Generated exploit code left in Temporary ASP.NET Files (public marker PoC; Huntress YARA description).
+# Only finds files that still exist, and an attacker can change the markers. Lab-validate before trusting a clean result.
+foreach ($fw in 'Framework64', 'Framework') {
+    foreach ($v in 'v4.0.30319', 'v2.0.50727') {
+        $tmp = "$env:windir\Microsoft.NET\$fw\$v\Temporary ASP.NET Files"
+        if (-not (Test-Path -LiteralPath $tmp)) { continue }
+        foreach ($f in Get-ChildItem -LiteralPath $tmp -Recurse -File -Force -ErrorAction SilentlyContinue) {
+            if ($f.Extension -notin '.dll', '.vb', '.cs' -or $f.LastWriteTime -lt $Since -or $f.Length -gt 5MB) { continue }
+            try { if (Test-PocBytes ([IO.File]::ReadAllBytes($f.FullName))) { Add-Finding 'Exploit PoC code in Temporary ASP.NET Files' 'High' "$($f.FullName) ($($f.LastWriteTime))" } } catch {}
+        }
+    }
+}
+
+Add-Finding 'Keys/exfil note' 'Info' 'Code running inside w3wp.exe can read web.config and keys without starting a process, so no 9b hits does not prove keys are safe. On any server with a High finding: patch and restart first, then rotate all machine keys (explicit + AutoGenKeys), connection strings and service passwords, and invalidate sessions.'
 
 # ================================================================= Summary
 Write-Section 'Summary'
@@ -618,8 +775,9 @@ if ($high) {
 HIGH findings = treat the server as compromised:
   1. Isolate it. Preserve IIS + HTTPERR logs, C:\Windows\Temp, Temporary ASP.NET Files and suspicious files BEFORE changing anything.
   2. Install the Dec-2026 .NET Framework update + Windows cumulative update, restart.
-  3. Then rotate ASP.NET machine keys (web.config, root web.config, machine.config, and HKLM\SOFTWARE\Microsoft\ASP.NET\4.0.30319.0\AutoGenKeys),
-     connection strings and service-account passwords; invalidate sessions. Patching does NOT invalidate stolen keys.
+  3. Then rotate ASP.NET machine keys (web.config, root web.config, machine.config; clear HKLM\SOFTWARE\Microsoft\ASP.NET\4.0.30319.0\AutoGenKeys
+     and recycle the app pools so new keys are generated), connection strings and service-account passwords; invalidate sessions.
+     Patching does NOT invalidate stolen keys. Rotate on every node of a web farm.
   4. Remove persistence only after evidence is preserved; rebuild if activity went beyond discovery commands.
 '@ -ForegroundColor Red
 } elseif ($med) {

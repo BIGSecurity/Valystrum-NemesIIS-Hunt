@@ -3,8 +3,10 @@
 Indicators are defanged here (`[.]`, `hxxp`). The script uses the refanged values.
 Random parts change on every host, so match on the fixed parts.
 
-Sources: **FE** = Field Effect (updated 2026-12-10), **R7** = Rapid7 (2026-12-09),
-**T** = Tenable (2026-12-09). FE also cites Sophos, Blackpoint Cyber and other researchers.
+Sources (links and how each was checked: [SOURCES.md](SOURCES.md)): **MS** = Microsoft MSRC,
+**FE** = Field Effect (updated 2026-12-10), **R7** = Rapid7 (2026-12-09), **H** = Huntress blog and
+IOC CSV (2026-12-10), **A** = Acronis TRU (2026-12-10), **K** = Kaseya, **AW** = Arctic Wolf,
+**TS** = TrustedSec. FE also cites Sophos, Blackpoint Cyber and other researchers.
 
 ## Network
 
@@ -27,6 +29,21 @@ Sources: **FE** = Field Effect (updated 2026-12-10), **R7** = Rapid7 (2026-12-09
 | kaquanhao.oss-cn-hongkong[.]aliyuncs[.]com | Domain | NukeRAT download | FE (researchers) |
 | `/Swagger/Display/ver2/v9.26/cloud/2A8GE`, `/Swagger/Define/ver2/v4.01/cloud/XLNZ7` | URI | Cobalt Strike GET/POST | R7 |
 | `Mozilla/5.0 (Windows; U; Windows NT 5.1; fr; rv:1.9.2) Gecko/20100115 Firefox/3.6` | User-Agent | Cobalt Strike beacon | R7 |
+| 180.71.194[.]241:4999, :5999 (`/s`) | IP | Miner installer script | H, K, AW |
+| 134.255.225[.]217:8082 | IP | `netsrv.exe`, `tesst.json` miner config | H, AW |
+| 38.242.137[.]130:7000 | IP | `netsrv.exe` download, miner pool | H, A |
+| 104.243.43[.]115:443 | IP | Private mining pool | H |
+| 149.56.17[.]168:8384 | IP | `Administrator_svc.ps1`, `recovery-stage.ps1`, `EfsRuntime.cs.gz` | H |
+| 59.96.60[.]100:6767 (`/f`) | IP | Batch script `f` (miner install) | H |
+| 95.179.136[.]140:8443 | IP | Cobalt Strike command server | A |
+| 144.31.6[.]10:7444, :443 | IP | PowerShell reverse shell controller | A |
+| 130.94.109[.]54 (`/x.ps1`) | IP | PowerShell download cradle, saved as `C:\Windows\Temp\b.dat` | A |
+| 182.255.88[.]100 (`/install-1.bat`) | IP | Batch download with certutil | A |
+| 2.57.122[.]129:9099 (`/inst<digits>.hta`) | IP | HTA payload run by `mshta.exe` | A |
+| 130.94.92[.]168 (`/test.txt`), 151.2.181[.]218:443 | IP | Miner infrastructure (pool or proxy) | A |
+| un.info[.]np | Domain | Hosts an ASPX web shell | H |
+| pub-9156483da38d45109355f96a7ae12cc1.r2[.]dev | Domain | `agent-windows.exe` miner agent | H |
+| webcast-lou-operating-fellowship.trycloudflare[.]com, friend-longest-interested-clients.trycloudflare[.]com | Domain | Second-wave / new-wave payload delivery | A |
 
 ## File hashes (SHA-256)
 
@@ -39,6 +56,26 @@ Sources: **FE** = Field Effect (updated 2026-12-10), **R7** = Rapid7 (2026-12-09
 | 64e12790ce9c2034a88f5ab07bbce5ff7f44a0709e06b908a52df239b0ab8cdb | WINMM.dll (side-loaded) | FE |
 | 9783cdd475c54ec21a035b5035c80329fa14be830c71c7c133de06ed98ad86d8 | zoom.exe (legit signed, used for side-loading) | FE |
 | a976f0d51770b827dc18a34203d5553d09c95834183e8a614b648ce5f8963e01 | config_oegzvp.tmp (encrypted payload) | FE |
+| 30f1d6969e87afd2412be26dcd1bf2327345a76f718c40bddd5691f6123d28a2 | `netsrv.exe` / `netsvc.exe` miner, build 1 | H, A |
+| 29034afdc04c9ba19b0c14c4f62ac3adecebd161366f4dcb511f170b47bc4faa | `netsrv.exe` / `netsvc.exe` miner, build 2 | H, A |
+| 958313a5d79f9746dfc993f86b27f14a5b1afde8828c4ce6b1a250317eb2a93e | Self-reinstalling implant `winsvc.exe` (`v8agent.exe`) | A |
+| d41acb9630a515b755b0bd6d4206c918ac701d14f8ed506f253a3aa0a669bb15 | XMRig miner `w01cf.exe` | A |
+| df5468167984d614cec6098674b7605c0fd19d6028c932d1565e2d13392a63b5 | Web-shell writer `exi6jlu.exe` | A |
+| a7692814db37ec6303d619f95f42d0448986cd588cd896613f4cc2111a983e53 | Password-stealer agent `p.ps1` | A |
+| b4997b6a00218a8294a8e43de523380abcf70da14fe68ea6ee3ff9935fab92fe | Small PowerShell stager `C:\ProgramData\b\p.ps1` | A |
+| 1a7e72ba208a6bf250530ff5b7796fda7aa23fb7db9ddcde0f894675b48529c0 | `recovery-stage.ps1` | H |
+| 1e2d3265e4b6eb47f79a5b0aa7c81e809aece78f302b328054dce44be4e11e96 | `Administrator_svc.ps1` | H |
+| 3759c83512fb5e5012177285393a5ddcc3b221ca426373da997d5dd7dc029adb | Batch script that installs the `netsrv` miner | H |
+| 5ca0e85ccae777ee3e0ffcf3588bc7fe03229753f4e9e49331426ef7a28c1257 | NukeRAT payload (kaquanhao OSS) | H |
+| 904f2ba6d5a4d7d1987170f87d21b6d8c2cb32dc17bb2a3576e168ea2fd6dbb9 | `EfsRuntime.cs.gz` | H |
+| 90a17fd47fe1042cd86ae32fba8d9a5ccdef6162578d9c384fe534112700fb64 | `Invoke-ConPtyShell.ps1` | H |
+| 99d8cac47b4375cc521d625fdbb3ef80dd735fb0b698c79b5d43dac1fb974820 | ASPX web shell | H |
+| 9a8e9d587b570d4074f1c8317b163aa8d0c566efd88f294d9d85bc7776352a28 | `godpotato-net4.exe` | H |
+| 9b37d451a5ff56a337a5398713326e98b07f70c672e3a1fd642dfc68a016d97b | `agent-windows-stable` Rust miner dropper | H |
+| a50d9954c0a50e5804065a8165b18571048160200249766bfa2f75d03c8cb6d0 | Malicious `svchost.exe` | H |
+| 7ae476e5512cfc5a1b8e43047ffd4e9d04b0e5d4ba80db5e1c0f3c99f655ebfe | `FinalNimAgent.exe` | H |
+| 0d3f761873a729132988c52770e8aa379724e582bf37fc917c07e05bed1a7fa3 | `tesst.json` miner config | H |
+| a07b4c8cb8c9703ea2a93e02f8e37c18b2c1ded8a01c35061abc8aafd6749636 | Listed in the Huntress CSV without a description | H |
 
 ## Host: files, tasks, registry
 
@@ -56,6 +93,18 @@ Sources: **FE** = Field Effect (updated 2026-12-10), **R7** = Rapid7 (2026-12-09
 | `C:\inetpub\wwwroot\w<8 hex>.aspx` (parameter `p`) | Web shell | FE |
 | `zz_probe.txt` in web roots | Writable-directory probe | FE |
 | `C:\Users\Public\AGHelper_x64.exe` | Hands-on tool | FE |
+| `C:\ProgramData\netsvc\` (`netsvc.exe`, `config.json`) and a Defender exclusion for it | Second-wave miner | A, H |
+| `C:\ProgramData\b.bat`, `C:\ProgramData\pwsh.exe` (a copy of PowerShell), `C:\ProgramData\b\p.ps1`, `C:\Windows\Temp\b.dat` | Loaders and stagers | K, A |
+| `C:\ProgramData\.k-<ip>_443\` | Miner folder | A |
+| `C:\Users\Public\ws.b64`, `C:\Users\Public\pot.ps1` | Web shell staging | K |
+| `m15.dll`, `netsrv.exe`, `FinalNimAgent.exe` | Payloads | H, A |
+| `_vti_<6 hex>.aspx` in `aspnet_client`, `system_web`, `Config`, `App_Start` | Keyed web shells | H |
+| `svc_<6 chars>.aspx`, `health.aspx` in the web root | Web shells | K |
+| Scheduled task `MicrosoftEdgeUpdateTask<4 hex>`, `%Startup%\MicrosoftEdgeUpdate.cmd`, `<8 hex>_svc.cmd`, `%TEMP%\EdgeComponentStaging\` | Persistence (Python-based wave) | H |
+| Local administrator named `svc_iis*` (hidden), created through GodPotato | Backdoor account | A |
+| Microsoft Defender exclusions you did not add (`Get-MpPreference`) | Attacker folder excluded before download | A |
+| `NEMESIIS-RCE:` / `X-NemesIIS` inside generated `.vb` source or `App_Web_*.dll` in `Temporary ASP.NET Files` | Public marker PoC compiled by the server | H |
+| `DoNotSanitizeCodeDomPragmaFileName`, `UseLegacySuspiciousPhysicalPathCheck` compatibility overrides | Can disable the fix's protections | TS |
 
 ## Command lines (children of w3wp.exe)
 
@@ -67,6 +116,8 @@ Sources: **FE** = Field Effect (updated 2026-12-10), **R7** = Rapid7 (2026-12-09
 | `powershell.exe iex(irm('http:{0}{0}…'-f[char]47))` | Variant D | FE |
 | `echo NEMESIIS-RCE:<id>-<host>$&whoami`, `echo NMT…`, `ENDNMSS`, `NEMESIIS-END`, `@@<10 hex>:<n>:B@@` | Tool markers | FE, R7 |
 | `findstr /s /i /c:machineKey …\Config\*.config` + `reg query HKLM\SOFTWARE\Microsoft\ASP.NET\4.0.30319.0\AutoGenKeys /s` | Machine key theft | FE, R7 |
+| `appcmd.exe list config /section:system.web/machineKey`, `aspnet_regiis.exe -pd` / `-pdf system.web/machineKey`, `[MachineKeySection]::GetApplicationConfig()`, `AutoGenKeyV4` | Machine key discovery | H |
+| `w3wp.exe` starting `vbc.exe` twice per request (and `vbc.exe` / `csc.exe` starting a shell) | Exploit compiles the injected code; normal apps also compile, so this is a lead only | H, FE, SRA |
 | `findstr /i "physicalPath" …\applicationHost.config` | Web root lookup | FE |
 | `certutil -decode` / `certutil -urlcache -split -f` | Payload / web shell drop | FE |
 | `(echo\|set /p=<base64>)` repeated | Chunked file upload | FE |
@@ -79,10 +130,18 @@ Sources: **FE** = Field Effect (updated 2026-12-10), **R7** = Rapid7 (2026-12-09
 
 | Pattern | Context | Source |
 |---|---|---|
-| `%e2%80%9c`, `%e2%80%9d` (encoded smart quotes) | Exploit requests | FE |
+| Unicode quotes and line separators in any form: decoded, `%e2%80%9c` / `%e2%80%9d` / `%ef%bc%82` / `%e2%80%a8` / `%e2%80%a9`, `%u201c`, or replaced by `?` | Exploit requests (IIS may log the decoded or substituted form) | FE, AW |
+| Path starting `/:”,1)` (U+201D), or `/:?,1)` after substitution | Exploit requests | FE, H |
 | Requests for `default.aspx` under `WinSxS` | Public PoC | FE |
-| Very long URLs of a repeated character, `...` path segments | Exploit requests | FE |
-| Requests to `w<8 hex>.aspx` with parameter `p` | Web shell use | FE |
+| `...` (three or more dots) path segments; stems of 250+ characters; very long runs of one character | Exploit requests | FE, H |
+| `Shared Sub New`, `HttpContext.Current.Response`, `Sub R(__ctrl` in the URL (spaces may appear as `+`) | VB source smuggled in the path | H |
+| Requests to `w<8 hex>.aspx`, `_vti_<6 hex>.aspx`, `svc_<6>.aspx` | Web shell use | FE, H, K |
+| Requests to `o_<6 chars>.txt` | Attacker reading command output back | FE, H |
+| `NemesIIS` in a user agent | Public PoC tools (attackers can change it) | TS |
+
+IIS may write spaces as `+`, replace Unicode with `?` and drop cookieless segments such as
+`/(X(A))/`; use HTTPERR, proxy and WAF logs as well (FE). Status codes do not show whether an
+attack worked.
 
 ## Event IDs
 
@@ -90,6 +149,7 @@ Sources: **FE** = Field Effect (updated 2026-12-10), **R7** = Rapid7 (2026-12-09
 |---|---|
 | Security 4688 / Sysmon 1 | Process started by `w3wp.exe` |
 | Security 4663 | `w3wp.exe` read WinSxS `default.aspx` (needs file auditing set beforehand; FE) |
+| Security 4720 / 4732 | Local account created (`svc_iis*` is an IoC) / member added to Administrators or Remote Desktop Users (A) |
 | System 7045 / Security 4697 | Service installed |
 | Security 4698 / TaskScheduler 106 | Scheduled task created |
 | PowerShell 4104 | Script block (download cradles, harvesting) |
@@ -97,12 +157,28 @@ Sources: **FE** = Field Effect (updated 2026-12-10), **R7** = Rapid7 (2026-12-09
 
 ## Fixed versions (December 8, 2026)
 
-| .NET Framework | Fixed build |
+From Microsoft's MSRC update guide (revision 2.1). The file build is the reliable check; some KBs
+never show in the installed-update list, and an installed update only counts after a restart.
+
+| .NET Framework | Fixed `System.Web.dll` build |
 |---|---|
-| 3.5 | 2.0.50727.8990 / .9077 / .9192 (by Windows version) |
+| 3.5 | 2.0.50727.8990 (Server 2016 / Win10 1607), .9077 (Server 2019 / Win10 1809), .9192 (Server 2022 and later, Win10 21H2+, Win11) |
 | 4.6.2 – 4.7.2 | 4.7.4152.0 |
 | 4.8 | 4.8.4813.0 |
 | 4.8.1 | 4.8.9366.0 (4.8.10011.0 on Windows 11 26H2) |
 
-Windows Server KBs (R7): 2016 KB5134786 / KB5137295 · 2019 KB5137290 / KB5137289 ·
-2022 KB5137287 / KB5137284 · 2025 KB5137282.
+| Windows | .NET 3.5 and 4.6.2–4.7.2 | .NET 3.5 and 4.7.2 | .NET 3.5 and 4.8 | .NET 3.5 and 4.8.1 |
+|---|---|---|---|---|
+| Server 2016, Win10 1607 | KB5134786 | | KB5137295 (4.8 only) | |
+| Server 2019, Win10 1809 | KB5137290 (4.6.2–4.7.2) | KB5137290 | KB5137289 | |
+| Server 2022 | | | KB5137287 | KB5137284 |
+| Server 2025 | | | | KB5137282 |
+| Win10 21H2 / 22H2 | | | KB5137288 | KB5137285 |
+| Win11 23H2 | | | | KB5137286 |
+| Win11 24H2 / 25H2 | | | | KB5137282 |
+| Win11 26H1 | | | | KB5137297 (4.8.1), KB5138063 (3.5) |
+| Win11 26H2 | | | | KB5137299 |
+
+Windows Server 2012 and 2012 R2 have no row in Microsoft's table: no fix is listed. The related
+HTTP.sys bug CVE-2026-145705 ("IIS2Bleed") is fixed by the December Windows cumulative update,
+not by the .NET update.

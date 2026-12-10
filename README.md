@@ -38,17 +38,18 @@ machine keys.** Patch, then hunt.
 
 | Step | Area | Examples |
 |---|---|---|
-| 1 | Patch status | .NET Framework version, December 2026 fix KBs, `System.Web.dll` build |
+| 1 | Patch status | `System.Web.dll` build against Microsoft's fixed builds, fix KBs, pending restart, Windows Server 2012 (no fix) |
 | 2 | Windows services | New services (7045/4697), services running from Temp/ProgramData, fake `svchost.exe`, unsigned binaries, hash matches |
-| 3 | Persistence | `WinComponent` / `WinUpdate` / `WinWatchdog` tasks, Run keys (incl. app pool hives), Startup folder, new local accounts |
+| 3 | Persistence | `WinComponent` / `WinUpdate` / `WinWatchdog` / `MicrosoftEdgeUpdateTask<hex>` tasks, Run keys (incl. app pool hives), Startup folders, new accounts (`svc_iis*`), Defender exclusions |
 | 4 | Dropped files | `winsvc.exe`, `svc.exe`, `gp.exe`, `p.ps1`, `s.b64`, `o_xxxxxx.txt`, … in Temp, ProgramData, `C:\Users\Public` |
-| 5 | Web shells | `w<8 hex>.aspx`, `zz_probe.txt`, new/changed web files containing command-execution code, in every IIS site path |
-| 6 | IIS / HTTPERR logs | Attacker IPs, `%e2%80%9c`/`%e2%80%9d`, WinSxS `default.aspx`, `...` segments, cookieless-session URLs |
-| 7 | Event logs | Commands spawned by `w3wp.exe` (4688, Sysmon), PowerShell script blocks (4104), file audit (4663) |
-| 8 | Live state | Children of `w3wp.exe`, connections to IoC IPs, DNS cache, hosts file |
-| 9 | Exfiltration & stolen keys | Key dump files, harvesting commands, machine keys to rotate, ViewState forgery (1316), data returned to attacker IPs, staged files, outbound connections, BITS |
+| 5 | Web shells | `w<8 hex>.aspx`, `_vti_<6 hex>.aspx`, `svc_<6>.aspx`, `zz_probe.txt`, new/changed web files containing command-execution code, in every IIS site path; new native IIS modules |
+| 6 | IIS / HTTPERR logs | Attacker IPs, Unicode quotes in decoded, encoded and `?` form, WinSxS `default.aspx`, `...` segments, very long URLs, VB source in the URL, cookieless-session URLs |
+| 7 | Event logs | Commands spawned by `w3wp.exe` and by compilers (4688, Sysmon), PowerShell script blocks (4104), file audit (4663) |
+| 8 | Live state | Children of `w3wp.exe`, the `System.Web` build each worker has loaded, odd modules in `w3wp.exe`, connections to IoC IPs, DNS cache, hosts file |
+| 9 | Exfiltration & stolen keys | Key dump files, harvesting commands, machine keys to rotate, ViewState forgery (1316), data returned to attacker IPs, staged files, outbound connections, BITS, exploit code left in `Temporary ASP.NET Files`, compatibility overrides that disable the fix |
 
-The full indicator list with sources is in [docs/IOCS.md](docs/IOCS.md).
+The full indicator list is in [docs/IOCS.md](docs/IOCS.md). **Where every indicator comes from, how it was
+checked, and where the sources disagree is in [docs/SOURCES.md](docs/SOURCES.md).**
 
 ## Requirements
 
@@ -120,8 +121,10 @@ The report never contains secret values, only which kind of secret was found and
   keys without starting a process.
 - Indicators change quickly. Check the vendor sources and update `docs/IOCS.md` and the IoC
   block at the top of the script.
-- The December 2026 fix KBs in the script cover Windows Server 2016–2025. For Windows 10/11 and
-  other combinations, check Microsoft's advisory.
+- Fixed builds and KBs come from Microsoft's MSRC update guide. Windows Server 2012 / 2012 R2 have
+  no fix; the script reports them as unpatchable.
+- Memory-only implants (for example a module injected into `w3wp.exe`) leave little for a script to
+  find. The loaded-module and `Temporary ASP.NET Files` checks are best-effort.
 
 ## Repository layout
 
@@ -129,6 +132,7 @@ The report never contains secret values, only which kind of secret was found and
 src/Valystrum-NemesIIS-Hunt.ps1   the hunt script
 tests/Hunt.Tests.ps1              Pester tests (parsing, regexes, IIS log analysis)
 docs/IOCS.md                      indicators of compromise with sources
+docs/SOURCES.md                   every source, how it was checked, where sources disagree
 .github/workflows/ci.yml          PSScriptAnalyzer + Pester on Windows
 CONTRIBUTING.md  CODE_OF_CONDUCT.md  CHANGELOG.md  SECURITY.md  LICENSE
 .github/ISSUE_TEMPLATE/           bug report, new IoC, feature request

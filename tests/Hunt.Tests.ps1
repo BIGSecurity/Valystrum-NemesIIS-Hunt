@@ -66,6 +66,98 @@ Describe 'Command-line detection' {
     }
 }
 
+Describe 'Patch build checks (MSRC fixed builds)' {
+    It 'maps .NET release <Release> to fixed System.Web.dll <Fixed>' -ForEach @(
+        @{ Release = 394802; Fixed = '4.7.4152.0' }   # 4.6.2
+        @{ Release = 461814; Fixed = '4.7.4152.0' }   # 4.7.2
+        @{ Release = 528040; Fixed = '4.8.4813.0' }   # 4.8
+        @{ Release = 528449; Fixed = '4.8.4813.0' }   # 4.8 on Server 2022
+        @{ Release = 533320; Fixed = '4.8.9366.0' }   # 4.8.1
+        @{ Release = 533325; Fixed = '4.8.9366.0' }
+    ) {
+        (Get-FixedWebBuild $Release) | Should -Be ([version]$Fixed)
+    }
+    It 'returns nothing for releases older than 4.6.2' {
+        Get-FixedWebBuild 378389 | Should -BeNullOrEmpty
+    }
+    It 'maps the Windows build to the fixed .NET 3.5 build' -ForEach @(
+        @{ Os = 14393; Fixed = '2.0.50727.8990' }
+        @{ Os = 17763; Fixed = '2.0.50727.9077' }
+        @{ Os = 20348; Fixed = '2.0.50727.9192' }
+        @{ Os = 26100; Fixed = '2.0.50727.9192' }
+    ) {
+        (Get-FixedWebBuild35 $Os) | Should -Be ([version]$Fixed)
+    }
+    It 'knows every fix KB from the MSRC table' {
+        foreach ($kb in 'KB5134786','KB5137295','KB5137290','KB5137289','KB5137287','KB5137284','KB5137282','KB5137288','KB5137285','KB5137286','KB5137297','KB5137299','KB5138063') {
+            $FixKBs.ContainsKey($kb) | Should -BeTrue -Because $kb
+        }
+    }
+}
+
+Describe 'Generated exploit code detection' {
+    It 'finds the marker as ASCII' {
+        Test-PocBytes ([Text.Encoding]::ASCII.GetBytes('xx NEMESIIS-RCE: yy')) | Should -BeTrue
+    }
+    It 'finds the marker as UTF-16 at either alignment' {
+        Test-PocBytes ([Text.Encoding]::Unicode.GetBytes('X-NemesIIS')) | Should -BeTrue
+        Test-PocBytes (@([byte]0) + [Text.Encoding]::Unicode.GetBytes('X-NemesIIS')) | Should -BeTrue
+    }
+    It 'ignores ordinary content' {
+        Test-PocBytes ([Text.Encoding]::Unicode.GetBytes('Public Class Default_aspx')) | Should -BeFalse
+    }
+}
+
+Describe 'Log and command patterns added in 1.1.0' {
+    BeforeAll {
+        $script:LQ = [string][char]0x201C; $script:RQ = [string][char]0x201D; $script:FW = [string][char]0xFF02
+    }
+    It 'flags the quote pattern in <Name> form' -ForEach @(
+        @{ Name = 'decoded';          Line = "GET /:$([char]0x201D),1) - 443" }
+        @{ Name = 'encoded';          Line = 'GET /%E2%80%9C/WinSxS/x 500' }
+        @{ Name = 'full-width';       Line = 'GET /%EF%BC%82 500' }
+        @{ Name = 'line separator';   Line = 'GET /a%E2%80%A8b 500' }
+        @{ Name = '?-substituted';    Line = '2026-12-09 10:00:00 10.0.0.5 GET /:?,1)/x - 443' }
+    ) {
+        $Line | Should -Match $QuoteRx
+    }
+    It 'does not flag a normal request' {
+        '2026-12-09 10:00:00 10.0.0.5 GET /index.aspx a=1 443' | Should -Not -Match $QuoteRx
+        '2026-12-09 10:00:00 10.0.0.5 GET /a:b/page.aspx - 443' | Should -Not -Match $QuoteRx
+    }
+    It 'flags machine-key harvesting: <Line>' -ForEach @(
+        @{ Line = 'appcmd.exe list config /section:system.web/machineKey' }
+        @{ Line = 'aspnet_regiis.exe -pd system.web/machineKey' }
+        @{ Line = 'aspnet_regiis.exe -pdf system.web/machineKey C:\x' }
+        @{ Line = '[MachineKeySection]::GetApplicationConfig()' }
+        @{ Line = 'reg.exe query HKLM\SOFTWARE\Microsoft\ASP.NET\4.0.30319.0\AutoGenKeyV4' }
+    ) {
+        $Line | Should -Match $MachineKeyRx
+        $Line | Should -Match $CmdRegex
+    }
+    It 'does not flag normal registry or IIS commands' -ForEach @(
+        @{ Line = 'reg query HKLM\Software\Microsoft\Windows\CurrentVersion\Run' }
+        @{ Line = 'appcmd.exe list sites' }
+        @{ Line = 'aspnet_regiis.exe -i' }
+    ) {
+        $Line | Should -Not -Match $MachineKeyRx
+    }
+    It 'treats the new attacker folders as suspicious paths' -ForEach @(
+        @{ Path = 'C:\ProgramData\netsvc\netsvc.exe' }
+        @{ Path = 'C:\ProgramData\.k-151.2.181.218_443\we7cc.exe' }
+        @{ Path = 'C:\Users\x\AppData\Local\Temp\EdgeComponentStaging\pythonw.exe' }
+    ) {
+        $Path | Should -Match $SuspPath
+    }
+    It 'knows the Huntress and Acronis hosts' {
+        foreach ($ip in '180.71.194.241', '134.255.225.217', '95.179.136.140', '144.31.6.10') { $IocIPs | Should -Contain $ip }
+        'GET / 180.71.194.241 200' | Should -Match $IpRegex
+    }
+    It 'keeps researcher and legitimate domains out of the IoC list' {
+        ($IocDomains -join ' ') | Should -Not -Match 'watchtowr|github\.com'
+    }
+}
+
 Describe 'Step 9 IIS log analysis' {
     BeforeAll {
         $script:LogDir = Join-Path ([IO.Path]::GetTempPath()) ("vnh-" + [guid]::NewGuid())
@@ -90,12 +182,12 @@ Describe 'Step 9 IIS log analysis' {
     AfterAll { Remove-Item -LiteralPath $LogDir -Recurse -Force -ErrorAction SilentlyContinue }
 
     It 'reports the staged file download as High' {
-        ($Results | Where-Object { $_.Check -eq 'Staged file downloaded' -and $_.Severity -eq 'High' }).Count | Should -Be 1
+        @($Results | Where-Object { $_.Check -eq 'Staged file downloaded' -and $_.Severity -eq 'High' }).Count | Should -Be 1   # @() because PS 5.1 gives a lone object no .Count
     }
     It 'reports bytes returned to each attacker IP' {
         $r = @($Results | Where-Object Check -eq 'Data returned to attacker (IIS)')
         $r.Count | Should -Be 2
-        ($r.Detail -join ' ') | Should -Match '900,000 bytes'
+        ($r.Detail -join ' ') | Should -Match ([regex]::Escape(('{0:N0} bytes' -f 900000)))   # N0 follows the machine's culture
     }
     It 'ignores normal traffic' {
         ($Results.Detail -join ' ') | Should -Not -Match '192\.0\.2\.10'
