@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- IoC: four exploitation source IPs from Rapid7's 2026-12-11 update (`91.224.92.155`, `211.167.49.15`, `104.248.167.239`, `64.227.29.56`).
+
 ## [1.1.1] - 2026-12-11
 
 ### Added
