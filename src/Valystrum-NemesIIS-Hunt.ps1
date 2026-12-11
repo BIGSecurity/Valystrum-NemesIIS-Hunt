@@ -28,7 +28,7 @@
 
 .NOTES
     Product:   Valystrum NemesIIS Hunt
-    Version:   1.1.3-BIG-preview.1
+    Version:   1.1.3-BIG-preview.2
     Copyright: (c) 2026 Valystrum and contributors
     License:   MIT (see LICENSE)
     Project:   valystrum-nemesiis-hunt - contributions welcome, see CONTRIBUTING.md
@@ -253,16 +253,34 @@ if ($PrivateIocFile) {
     $private = Get-Content -LiteralPath $PrivateIocFile -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
     if (-not $private.PSObject.Properties['sha256']) { throw 'Private IOC JSON must contain a sha256 array.' }
     foreach ($hash in @($private.sha256)) {
-        if ($hash -isnot [string] -or $hash -notmatch '^[0-9a-fA-F]{64}
+        if ($hash -isnot [string] -or $hash -notmatch '^[0-9a-fA-F]{64}$') { throw 'Invalid private SHA256 indicator.' }
+        $IocHashes[$hash.ToLowerInvariant()] = 'Private configured indicator'
+    }
+}
+if (-not $isAdmin) { Add-Coverage 'Elevation' 'Unavailable' }
+if (-not [Environment]::Is64BitProcess -and [Environment]::Is64BitOperatingSystem) { Add-Coverage '64-bit process' 'Unavailable' }
+function Protect-EvidenceDetail([string]$Value) {
+    if ([string]::IsNullOrEmpty($Value)) { return $Value }
+    # Best-effort redaction, not a guarantee that all secrets are recognized.
+    $assignment = @'
+(?i)(\b(?:password|passwd|pwd|client[_-]?secret|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|token|secret|validationKey|decryptionKey|AWS_SECRET_ACCESS_KEY|AccountKey|SharedAccessSignature|sig)\b["']?\s*(?:=|:|%3[dD])\s*)(?:"[^"]*"|'[^']*'|[^\s;&<>,]+)
+'@
+    $flags = @'
+(?i)((?:^|\s)(?:--?(?:password|passwd|pwd|client-secret|api-key|access-token|token|secret))\s+)(?:"[^"]*"|'[^']*'|[^\s;&<>,]+)
+'@
+    $Value = [regex]::Replace($Value, $assignment, '1[REDACTED]')
+    $Value = [regex]::Replace($Value, $flags, '1[REDACTED]')
+    $Value = [regex]::Replace($Value, '(?i)(\b(?:Authorization\s*:\s*)?(?:Bearer|Basic)\s+)[A-Za-z0-9._~+/\-=]+', '1[REDACTED]')
+    $Value = [regex]::Replace($Value, '(?i)(\b(?:https?|ftp|postgres(?:ql)?|mysql|mssql|mongodb(?:\+srv)?):\/\/)[^/\s@]+:[^/\s@]+@', '1[REDACTED]@')
+    $Value = [regex]::Replace($Value, '\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b', '[REDACTED-JWT]')
+    $Value
+}
 $Findings = New-Object System.Collections.Generic.List[object]
 function Add-Finding {
     param([string]$Check, [ValidateSet('High','Medium','Info')][string]$Severity, [string]$Detail)
     $category = Get-FindingCategory $Check $Severity
-    # Default to metadata-only output: arbitrary log/command/path content may contain secrets.
-    # Preserve patch status and limited context only where detail is generated from local system metadata.
-    if (-not $IncludeSensitiveDetails -and $Check -notin 'Patch','Old System.Web loaded in w3wp.exe','Process audit','Domain controller','Defender relevant detection','Defender history') {
-        $Detail = '[Evidence details withheld; use restricted evidence collection for investigation]'
-    }
+    # Preserve forensic context; redact recognizable secret values unless explicitly requested.
+    if (-not $IncludeSensitiveDetails) { $Detail = Protect-EvidenceDetail $Detail }
     $Findings.Add([pscustomobject]@{ Category = $category; Severity = $Severity; Check = $Check; Detail = $Detail; Host = $env:COMPUTERNAME; Tool = 'Valystrum NemesIIS Hunt' })
     $color = @{ High = 'Red'; Medium = 'Yellow'; Info = 'Gray' }[$Severity]
     Write-Host ("  [{0}] {1}: {2}" -f $Severity, $Check, $Detail) -ForegroundColor $color
@@ -308,7 +326,7 @@ function Test-FileIoc([string]$Path, [string]$Context) {
     } catch {}
 }
 
-Write-Host "Valystrum NemesIIS Hunt v1.1.3-BIG-preview.1 - Copyright (c) 2026 Valystrum and contributors - MIT License" -ForegroundColor Cyan
+Write-Host "Valystrum NemesIIS Hunt v1.1.3-BIG-preview.2 - Copyright (c) 2026 Valystrum and contributors - MIT License" -ForegroundColor Cyan
 Write-Host "NemesIIS (CVE-2026-142748) hunt on $env:COMPUTERNAME - window $($Since.ToString('yyyy-MM-dd')) to now" -ForegroundColor Cyan
 
 # ================================================================= 1. Patch status
@@ -909,7 +927,7 @@ $Findings | ForEach-Object {
 } | Export-Csv -LiteralPath $csv -NoTypeInformation -Encoding UTF8 -ErrorAction Stop
 [pscustomobject]@{
     SchemaVersion = 1
-    ToolVersion = '1.1.3-BIG-preview.1'
+    ToolVersion = '1.1.3-BIG-preview.2'
     Host = $env:COMPUTERNAME
     Since = $Since.ToUniversalTime().ToString('o')
     Assessment = $assessment
@@ -917,6 +935,7 @@ $Findings | ForEach-Object {
     Coverage = $Coverage.ToArray()
     Findings = $Findings.ToArray()
     SensitiveDetailsIncluded = [bool]$IncludeSensitiveDetails
+    EvidenceRedaction = $(if ($IncludeSensitiveDetails) { 'Disabled' } else { 'BestEffort' })
 } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $json -Encoding UTF8 -ErrorAction Stop
 Write-Host "Assessment: $assessment | Exposure findings: $($exposure.Count) | Reports: $csv ; $json"
 Write-Host 'No finding or missing telemetry is not proof that a server is clean. Patch status is independent of compromise. Correlate with EDR, network telemetry, and incident response evidence.'

@@ -5,7 +5,7 @@ BeforeAll {
     $tokens = $null; $errors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseInput($source,[ref]$tokens,[ref]$errors)
     if ($errors) { throw ($errors | Out-String) }
-    $functions = $ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in 'Get-FindingCategory','Get-Assessment','ConvertTo-SafeCsvField','Test-LocalFixedPath'}, $true)
+    $functions = $ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in 'Get-FindingCategory','Get-Assessment','ConvertTo-SafeCsvField','Test-LocalFixedPath','Protect-EvidenceDetail'}, $true)
     foreach ($fn in $functions) { . ([scriptblock]::Create($fn.Extent.Text)) }
 }
 Describe 'BIG preview classification' {
@@ -30,5 +30,22 @@ Describe 'BIG preview classification' {
     It 'rejects non-local paths before filesystem access' {
         Test-LocalFixedPath '\\example.invalid\share\file' | Should -BeFalse
         Test-LocalFixedPath 'relative.txt' | Should -BeFalse
+    }
+}
+
+Describe 'Evidence redaction' {
+    It 'preserves file and process metadata' {
+        $detail = '2026-12-11 | service ExampleSvc | C:\Windows\System32\example.exe | PID 123'
+        Protect-EvidenceDetail $detail | Should -Be $detail
+    }
+    It 'redacts common assignments while preserving context' {
+        $detail = 'user=example;password="FAKE TEST VALUE";server=example.invalid'
+        Protect-EvidenceDetail $detail | Should -Be 'user=example;password=[REDACTED];server=example.invalid'
+    }
+    It 'redacts machine keys and bearer tokens' {
+        Protect-EvidenceDetail 'validationKey="FAKEKEY" Authorization: Bearer FAKE_TOKEN' | Should -Be 'validationKey=[REDACTED] Authorization: Bearer [REDACTED]'
+    }
+    It 'retains IIS URI and masks query tokens' {
+        Protect-EvidenceDetail 'GET /app.aspx?token=FAKE_TOKEN&mode=read 200' | Should -Be 'GET /app.aspx?token=[REDACTED]&mode=read 200'
     }
 }
