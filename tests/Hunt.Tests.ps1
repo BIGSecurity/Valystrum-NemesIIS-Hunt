@@ -153,6 +153,12 @@ Describe 'Log and command patterns added in 1.1.0' {
         foreach ($ip in '23.166.88.6', '180.71.194.241', '134.255.225.217', '95.179.136.140', '144.31.6.10') { $IocIPs | Should -Contain $ip }
         'GET / 180.71.194.241 200' | Should -Match $IpRegex
     }
+    It 'knows the Sophos telemetry hosts and hash' {
+        foreach ($ip in '2.59.219.38', '84.32.70.155', '206.238.180.72', '208.123.119.125') { $IocIPs | Should -Contain $ip }
+        $IocHashes.ContainsKey('b97191ad4bdd5a681304d037e1d09870dca0a82a7c35f98cdc69b3b53c770410') | Should -BeTrue
+        'http://84.32.70.155:23457/rs_pool_000.exe' | Should -Match $IpRegex
+        'GET / 184.32.70.155 200' | Should -Not -Match $IpRegex
+    }
     It 'keeps researcher and legitimate domains out of the IoC list' {
         ($IocDomains -join ' ') | Should -Not -Match 'watchtowr|github\.com'
     }

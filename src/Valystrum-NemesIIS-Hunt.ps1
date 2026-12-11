@@ -32,7 +32,7 @@
     Copyright: (c) 2026 Valystrum and contributors
     License:   MIT (see LICENSE)
     Project:   valystrum-nemesiis-hunt - contributions welcome, see CONTRIBUTING.md
-    IoC sources: Microsoft MSRC, Field Effect, Rapid7, Huntress, Acronis TRU and others. See docs/SOURCES.md.
+    IoC sources: Microsoft MSRC, Field Effect, Rapid7, Huntress, Acronis TRU, Sophos and others. See docs/SOURCES.md.
     NEMESIIS-HUNT-SELF  (marker: lets the script ignore its own PowerShell script-block log entries)
     Severity: High = matches a published IoC, investigate as a compromise.
               Medium = suspicious, needs review.  Info = context.
@@ -69,7 +69,14 @@ $IocIPs = @(
     # Huntress IOC CSV (2026-12-10): miner / loader / webshell hosts
     '180.71.194.241','134.255.225.217','38.242.137.130','104.243.43.115','149.56.17.168','59.96.60.100',
     # Acronis TRU advisory (2026-12-10): Cobalt Strike C2, password stealer, implant and miner hosts
-    '95.179.136.140','144.31.6.10','130.94.109.54','182.255.88.100','2.57.122.129','130.94.92.168','151.2.181.218'
+    '95.179.136.140','144.31.6.10','130.94.109.54','182.255.88.100','2.57.122.129','130.94.92.168','151.2.181.218',
+    # Sophos IoC CSV NemesIIS_IOCs_Dec2026.csv (Sophos telemetry): payload and staging hosts
+    '2.59.219.38','23.95.190.126','38.55.133.238','38.60.235.144','45.82.101.9','46.36.35.71',
+    '64.83.17.253','64.120.92.37','70.34.206.199','84.32.70.155','92.44.163.16','103.142.212.35',
+    '103.163.66.187','117.238.234.161','124.222.21.29','130.12.182.25','132.243.175.146','140.235.39.236',
+    '144.208.127.163','146.70.147.23','149.104.31.205','149.104.83.63','149.248.17.88','151.243.18.14',
+    '153.126.164.182','162.35.108.23','167.172.148.209','177.231.251.14','185.194.53.220','198.104.107.142',
+    '200.125.32.102','206.238.180.72','208.123.119.125'
 )
 $IocDomains = @(
     '179.43.175.22.nip.io','filebin.net','td-pool-01.f1push-eino.workers.dev','gulf.moneroocean.stream',
@@ -102,6 +109,8 @@ $IocHashes = @{
     # Huntress + Acronis TRU (netsrv.exe / netsvc.exe miner, two builds)
     '30f1d6969e87afd2412be26dcd1bf2327345a76f718c40bddd5691f6123d28a2' = 'netsrv.exe / netsvc.exe miner, build 1 (Huntress, Acronis)'
     '29034afdc04c9ba19b0c14c4f62ac3adecebd161366f4dcb511f170b47bc4faa' = 'netsrv.exe / netsvc.exe miner, build 2 (Huntress, Acronis)'
+    # Sophos IoC CSV (Sophos telemetry)
+    'b97191ad4bdd5a681304d037e1d09870dca0a82a7c35f98cdc69b3b53c770410' = 'winhost.exe from 130.12.182.25:8080 (Sophos)'
     # Acronis TRU advisory 2026-12-10
     'd41acb9630a515b755b0bd6d4206c918ac701d14f8ed506f253a3aa0a669bb15' = 'XMRig miner w01cf.exe (Acronis)'
     'df5468167984d614cec6098674b7605c0fd19d6028c932d1565e2d13392a63b5' = 'web-shell writer exi6jlu.exe (Acronis)'
