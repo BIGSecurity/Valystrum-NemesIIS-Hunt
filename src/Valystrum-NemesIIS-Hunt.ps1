@@ -253,7 +253,12 @@ if ($PrivateIocFile) {
     $private = Get-Content -LiteralPath $PrivateIocFile -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
     if (-not $private.PSObject.Properties['sha256']) { throw 'Private IOC JSON must contain a sha256 array.' }
     foreach ($hash in @($private.sha256)) {
-        if ($hash -isnot [string] -or $hash -notmatch '^[0-9a-fA-F]{64}
+        if ($hash -isnot [string] -or $hash -notmatch '^[0-9a-fA-F]{64}$') { throw 'Invalid private SHA256 indicator.' }
+        $IocHashes[$hash.ToLowerInvariant()] = 'Private configured indicator'
+    }
+}
+if (-not $isAdmin) { Add-Coverage 'Elevation' 'Unavailable' }
+if (-not [Environment]::Is64BitProcess -and [Environment]::Is64BitOperatingSystem) { Add-Coverage '64-bit process' 'Unavailable' }
 $Findings = New-Object System.Collections.Generic.List[object]
 function Add-Finding {
     param([string]$Check, [ValidateSet('High','Medium','Info')][string]$Severity, [string]$Detail)
