@@ -88,6 +88,21 @@ Describe 'Patch build checks (MSRC fixed builds)' {
     ) {
         (Get-FixedWebBuild35 $Os) | Should -Be ([version]$Fixed)
     }
+    It 'maps Windows build <Os> (server: <Server>) to the CVE-2026-105519 fixed revision <Fixed>' -ForEach @(
+        @{ Os = 14393; Server = $true;  Fixed = 9784 }
+        @{ Os = 17763; Server = $true;  Fixed = 9625 }
+        @{ Os = 19045; Server = $false; Fixed = 7943 }
+        @{ Os = 20348; Server = $true;  Fixed = 6019 }
+        @{ Os = 26100; Server = $true;  Fixed = 33922 }
+        @{ Os = 26100; Server = $false; Fixed = 10187 }
+        @{ Os = 28000; Server = $false; Fixed = 3782 }
+    ) {
+        (Get-FixedOsRevision $Os $Server) | Should -Be $Fixed
+    }
+    It 'has no CVE-2026-105519 fixed revision for builds MSRC does not list' {
+        Get-FixedOsRevision 9600 $true | Should -BeNullOrEmpty
+        Get-FixedOsRevision 22631 $false | Should -BeNullOrEmpty
+    }
     It 'knows every fix KB from the MSRC table' {
         foreach ($kb in 'KB5134786','KB5137295','KB5137290','KB5137289','KB5137287','KB5137284','KB5137282','KB5137288','KB5137285','KB5137286','KB5137297','KB5137299','KB5138063') {
             $FixKBs.ContainsKey($kb) | Should -BeTrue -Because $kb

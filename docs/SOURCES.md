@@ -4,7 +4,7 @@ This page lists every source behind the indicators and checks in this repository
 one is used, and the rules for trusting it. Nothing here was taken from memory or from a
 single summary: each page or file was downloaded and compared with the script.
 
-**Last verified: 2026-12-11** (version 1.1.2; Rapid7 re-checked after its 2026-12-11 update; Sophos IoC CSV added). Indicators change quickly. Check the vendor
+**Last verified: 2026-12-11** (version 1.1.3; Rapid7 re-checked after its 2026-12-11 update; Sophos IoC CSV added). Indicators change quickly. Check the vendor
 pages below for newer ones, and see [CONTRIBUTING.md](../CONTRIBUTING.md) to add them.
 
 ## Trust rules
@@ -72,14 +72,15 @@ pages below for newer ones, and see [CONTRIBUTING.md](../CONTRIBUTING.md) to add
 | Credential theft | Huntress's key takeaways say none was seen; its later updates describe machine-key and secret searches. Field Effect, Rapid7 and Recon report the key searches. | Checks for the searches, and tells you to rotate secrets |
 | Windows Server 2012 / 2012 R2 | Acronis and Field Effect treat them as affected. MSRC has no rows for them and lists no fix. | Reports them as unpatchable (High) |
 | Legacy path handling as a precondition | Arctic Wolf, Prophet and SRA disagree on whether it must be active. | Not used. Only the compatibility overrides TrustedSec lists are reported |
+| Win11 23H2 fix KB5137286 | MSRC listed it on 2026-12-09 and no longer lists a Win11 23H2 row on 2026-12-11 (20 rows, was 21). Reason not stated. | Kept in the script: an installed KB5137286 is still a valid fix. Not used to flag anything as missing |
 | Exploitation status | Tenable (2026-12-09) says Microsoft lists it as not exploited. MSRC revision 2.1 says exploited. | Follows MSRC |
 
 ## Not used, or not read
 
-- **Could not be read by automated access:** Akamai and Qualys (both returned HTTP 403).
-- **Not read:** Searchlight, watchTowr, VulnCheck, Blackpoint, Corelight, GreyNoise,
-  and the Huntress Sigma and YARA gists. Where a vendor only cites them, the script does too.
-- **Left out of the Sophos CSV on purpose:** SHA-1 hashes (the script matches SHA-256 only), domains and URLs on shared services (pastebin, catbox, filebin, GitHub raw, workers.dev, lhr.life, pinggy, nip.io, sslip.io, webhook.site) or that may be compromised legitimate sites, `169.254.169.254` (a cloud metadata address), the rows with no note (`149.104.111.71` and `59.96.60.100` are already listed from other vendors, `149.104.111.81` is not marked as telemetry) and the output-file markers in the Sophos blog table (read only through a summary, not verified in the original text).
+- **Could not be read by automated access:** Akamai and Qualys (both returned HTTP 403), and Blackpoint Cyber (HTTP 403 on 2026-12-11).
+- **Read on 2026-12-11, no new indicators:** Searchlight (advisory and write-up), watchTowr (report and FAQ), VulnCheck and Corelight. They list no public IPs or hashes beyond lab addresses and version numbers, so nothing was added from them.
+- **Not read:** GreyNoise (its live tracker is dynamic) and the Huntress Sigma and YARA gists. Where a vendor only cites them, the script does too.
+- **Left out of the Sophos CSV on purpose:** SHA-1 hashes (the script matches SHA-256 only), domains and URLs on shared services (pastebin, catbox, filebin, GitHub raw, workers.dev, lhr.life, pinggy, nip.io, sslip.io, webhook.site) or that may be compromised legitimate sites, `169.254.169.254` (a cloud metadata address), and the rows with no note (`149.104.111.71` and `59.96.60.100` are already listed from other vendors, `149.104.111.81` is not marked as telemetry). The output-file markers in the Sophos blog table were read in the original text on 2026-12-11; the script already covered all of them except `nem_<8 hex>.txt`.
 - **Left out on purpose:** the user agents Rapid7 added on 2026-12-11 (`NemesIIS-PoC`, `Nemesiis-cve-2026-142748-weaponized`, `NemesIIS-Killworld-Go/1.0`, `NemesIIS-Key-Go/1.0`; names of public PoC tools that attackers can change), the honeypot addresses in SRA, the scanner addresses in Recon, the
   extra source addresses in ThreatDefence that no other vendor repeats, and the response
   headers and user agents of public PoCs (they are not in IIS logs and attackers change them).

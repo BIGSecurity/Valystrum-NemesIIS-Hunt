@@ -28,7 +28,7 @@
 
 .NOTES
     Product:   Valystrum NemesIIS Hunt
-    Version:   1.1.2
+    Version:   1.1.3
     Copyright: (c) 2026 Valystrum and contributors
     License:   MIT (see LICENSE)
     Project:   valystrum-nemesiis-hunt - contributions welcome, see CONTRIBUTING.md
@@ -152,6 +152,21 @@ function Get-FixedWebBuild35 {
     elseif ($OsBuild -le 17763) { [version]'2.0.50727.9077' }
     else { [version]'2.0.50727.9192' }
 }
+# December 10, 2026 out-of-band Windows fix for CVE-2026-105519 (a separate IIS bug), from MSRC revision 1.
+# Minimum Windows revision (UBR) per build. Server 2025 and Win11 24H2+ list a hotpatch fix first; the lower number is used.
+# shortcut: Server 2012 / 2012 R2 and Win11 23H2 have no MSRC row, so no check; revisit if MSRC adds them.
+function Get-FixedOsRevision {
+    param([int]$OsBuild, [bool]$IsServer)
+    switch ($OsBuild) {
+        14393 { 9784 }
+        17763 { 9625 }
+        { $_ -in 19044, 19045 } { 7943 }
+        20348 { 6019 }
+        26100 { if ($IsServer) { 33922 } else { 10187 } }
+        { $_ -in 26200, 26300 } { 10187 }
+        28000 { 3782 }
+    }
+}
 # Four-part numeric file version (FileVersion strings carry a "built by" suffix that [version] cannot parse).
 function Get-FileBuild([System.Diagnostics.FileVersionInfo]$Info) {
     [version]::new($Info.FileMajorPart, $Info.FileMinorPart, $Info.FileBuildPart, $Info.FilePrivatePart)
@@ -231,7 +246,7 @@ function Test-FileIoc([string]$Path, [string]$Context) {
     } catch {}
 }
 
-Write-Host "Valystrum NemesIIS Hunt v1.1.2 - Copyright (c) 2026 Valystrum and contributors - MIT License" -ForegroundColor Cyan
+Write-Host "Valystrum NemesIIS Hunt v1.1.3 - Copyright (c) 2026 Valystrum and contributors - MIT License" -ForegroundColor Cyan
 Write-Host "NemesIIS (CVE-2026-142748) hunt on $env:COMPUTERNAME - window $($Since.ToString('yyyy-MM-dd')) to now" -ForegroundColor Cyan
 
 # ================================================================= 1. Patch status
@@ -242,6 +257,13 @@ $ndp = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Ful
 if ($ndp) { Add-Finding 'Patch' 'Info' ".NET Framework 4.x: version $($ndp.Version), release $($ndp.Release)" }
 if ($os.Caption -match 'Server 2012') {
     Add-Finding 'Patch' 'High' "$($os.Caption): Microsoft lists no fix for Windows Server 2012 / 2012 R2. Isolate it from untrusted networks and migrate (Field Effect, Acronis)."
+}
+# CVE-2026-105519 is a separate IIS bug with its own out-of-band Windows update (MSRC: exploited; needs Forms authentication with path-based access rules).
+$ubr = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue).UBR
+$needUbr = Get-FixedOsRevision ([int]$os.BuildNumber) ($os.ProductType -ne 1)
+if ($needUbr -and $null -ne $ubr) {
+    if ([int]$ubr -ge $needUbr) { Add-Finding 'Patch' 'Info' "Windows $($os.BuildNumber).$ubr is at or above the CVE-2026-105519 fix ($($os.BuildNumber).$needUbr)" }
+    else { Add-Finding 'Patch' 'Medium' "Windows $($os.BuildNumber).$ubr is BELOW the CVE-2026-105519 fix ($($os.BuildNumber).$needUbr): install the December 10 out-of-band Windows update. This is a separate IIS bug, exploitable when an app uses Forms authentication with path-based access rules." }
 }
 # The file build is authoritative. Some fix KBs never show in the installed-update list (Field Effect).
 $buildOk = $null
@@ -393,7 +415,7 @@ $tempDirs = @("$env:windir\Temp")
 $tempDirs += @(Get-Item -Path "$env:SystemDrive\Users\*\AppData\Local\Temp" -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
 $tempDirs += @(Get-Item -Path "$env:windir\ServiceProfiles\*\AppData\Local\Temp" -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
 $tempDirs = $tempDirs | Where-Object { $_ } | Select-Object -Unique
-$TempNameRegex = '^(o_[A-Za-z0-9]{6}\.txt|KB\d+\.tmp|s\.b64|p\.ps1|svc\.exe|svchost\.exe|gp\.exe|iis2\.exe|nm-helper\.exe|winsvc\.exe|cve\.exe|nw\.exe|install\.ps1|zz_probe\.txt|nmx_[0-9a-fA-F]{8}\.txt|hdbnljaf.*|o|e|WINMM\.dll|zoom\.exe|config_oegzvp\.tmp|avkiller.*\.zip|a\.zip|b\.bat|b\.dat|netsrv\.exe|netsvc\.exe|m15\.dll|install-1\.bat)$'
+$TempNameRegex = '^(o_[A-Za-z0-9]{6}\.txt|KB\d+\.tmp|s\.b64|p\.ps1|svc\.exe|svchost\.exe|gp\.exe|iis2\.exe|nm-helper\.exe|winsvc\.exe|cve\.exe|nw\.exe|install\.ps1|zz_probe\.txt|nmx_[0-9a-fA-F]{8}\.txt|nem_[0-9a-fA-F]{8}\.txt|hdbnljaf.*|o|e|WINMM\.dll|zoom\.exe|config_oegzvp\.tmp|avkiller.*\.zip|a\.zip|b\.bat|b\.dat|netsrv\.exe|netsvc\.exe|m15\.dll|install-1\.bat)$'
 foreach ($td in $tempDirs) {
     foreach ($f in Get-ChildItem -LiteralPath $td -Recurse -Depth 2 -File -Force -ErrorAction SilentlyContinue) {
         $recent = ($f.LastWriteTime -ge $Since -or $f.CreationTime -ge $Since)
@@ -604,7 +626,7 @@ Write-Section '9. Data exfiltration and stolen keys'
 $KeyRx = 'validationKey|decryptionKey|machineKey|AutoGenKey|connectionString|password|AWS_SECRET_ACCESS_KEY|@@[0-9a-fA-F]{10}:\d+:B@@|NEMESIIS\w*0[0-3]|S-1-5-82-'
 foreach ($td in $tempDirs) {
     foreach ($f in Get-ChildItem -LiteralPath $td -File -Force -ErrorAction SilentlyContinue) {
-        if ($f.Name -notmatch '^(o_[A-Za-z0-9]{6}\.txt|o|e|KB\d+\.tmp|nmx_[0-9a-fA-F]{8}\.txt|hdbnljaf.*)$') { continue }
+        if ($f.Name -notmatch '^(o_[A-Za-z0-9]{6}\.txt|o|e|KB\d+\.tmp|nmx_[0-9a-fA-F]{8}\.txt|nem_[0-9a-fA-F]{8}\.txt|hdbnljaf.*)$') { continue }
         $m = @(Select-String -LiteralPath $f.FullName -Pattern $KeyRx -AllMatches -ErrorAction SilentlyContinue)
         if ($m.Count) {
             $what = ($m | ForEach-Object { $_.Matches } | ForEach-Object { $_.Value } | Select-Object -Unique) -join ', '

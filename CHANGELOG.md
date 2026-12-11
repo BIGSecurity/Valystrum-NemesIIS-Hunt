@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.1.3] - 2026-12-11
+
+### Added
+- Patch check for the related IIS bug CVE-2026-105519 (separate out-of-band Windows update, MSRC revision 1, exploited): reports Medium when the Windows revision (UBR) is below the fixed build.
+- Temp-file check and key-dump scan also cover `nem_<8 hex>.txt` output files (Sophos, Table 1).
+
 ## [1.1.2] - 2026-12-11
 
 ### Added

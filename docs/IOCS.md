@@ -93,7 +93,7 @@ IOC CSV (2026-12-10), **A** = Acronis TRU (2026-12-10), **K** = Kaseya, **AW** =
 | `svchost.exe` in Temp, run with `--bypass` / `--nosb` | TDGate / Stratum relay | FE |
 | `C:\Windows\Temp\svc.exe`, `p.ps1`, `gp.exe` (GodPotato), `iis2.exe`, `nm-helper.exe` | Payloads | FE |
 | `%TEMP%\o`, `%TEMP%\e`, `%TEMP%\s.b64` | Command output / web shell staging | FE |
-| `C:\Windows\Temp\o_<6 chars>.txt`, `KB<digits>.tmp`, `nmx_<8 hex>.txt`, `hdbnljaf*` | Command output | FE, R7 |
+| `C:\Windows\Temp\o_<6 chars>.txt`, `KB<digits>.tmp`, `nmx_<8 hex>.txt`, `nem_<8 hex>.txt`, `hdbnljaf*` | Command output | FE, R7, SO |
 | `C:\inetpub\wwwroot\w<8 hex>.aspx` (parameter `p`) | Web shell | FE |
 | `zz_probe.txt` in web roots | Writable-directory probe | FE |
 | `C:\Users\Public\AGHelper_x64.exe` | Hands-on tool | FE |
@@ -178,7 +178,7 @@ never show in the installed-update list, and an installed update only counts aft
 | Server 2022 | | | KB5137287 | KB5137284 |
 | Server 2025 | | | | KB5137282 |
 | Win10 21H2 / 22H2 | | | KB5137288 | KB5137285 |
-| Win11 23H2 | | | | KB5137286 |
+| Win11 23H2 | | | | KB5137286 (no longer in MSRC's list on 2026-12-11; still a valid fix if installed) |
 | Win11 24H2 / 25H2 | | | | KB5137282 |
 | Win11 26H1 | | | | KB5137297 (4.8.1), KB5138063 (3.5) |
 | Win11 26H2 | | | | KB5137299 |
