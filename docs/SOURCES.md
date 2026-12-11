@@ -4,7 +4,7 @@ This page lists every source behind the indicators and checks in this repository
 one is used, and the rules for trusting it. Nothing here was taken from memory or from a
 single summary: each page or file was downloaded and compared with the script.
 
-**Last verified: 2026-12-10** (version 1.1.0). Indicators change quickly. Check the vendor
+**Last verified: 2026-12-10 (23:30 UTC)** (version 1.1.0). Indicators change quickly. Check the vendor
 pages below for newer ones, and see [CONTRIBUTING.md](../CONTRIBUTING.md) to add them.
 
 ## Trust rules
