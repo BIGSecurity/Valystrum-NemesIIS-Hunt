@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-11
+
 ### Added
 - IoC: exploit source `23.166.88.6` from Field Effect update 7 (2026-12-10 17:34 UTC).
 
