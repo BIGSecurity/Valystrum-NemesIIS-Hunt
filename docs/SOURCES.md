@@ -4,7 +4,7 @@ This page lists every source behind the indicators and checks in this repository
 one is used, and the rules for trusting it. Nothing here was taken from memory or from a
 single summary: each page or file was downloaded and compared with the script.
 
-**Last verified: 2026-12-11** (version 1.1.1). Indicators change quickly. Check the vendor
+**Last verified: 2026-12-11** (version 1.1.1; Rapid7 re-checked after its 2026-12-11 update). Indicators change quickly. Check the vendor
 pages below for newer ones, and see [CONTRIBUTING.md](../CONTRIBUTING.md) to add them.
 
 ## Trust rules
@@ -32,7 +32,7 @@ pages below for newer ones, and see [CONTRIBUTING.md](../CONTRIBUTING.md) to add
 | Source | Used for |
 |---|---|
 | [Field Effect: Mass exploitation of NemesIIS](https://fieldeffect.com/blog/mass-exploitation-nemesiis-cve-2026-142748) (updated 2026-12-10) | Original hashes, IPs, domains, command lines, web shell names, persistence; guidance that IIS logs can show Unicode as `?`, drop cookieless segments and record spaces as `+`; the warning that an installed update still runs the old `System.Web.dll` until restart |
-| [Rapid7: NemesIIS technical analysis](https://www.rapid7.com/blog/post/etr-nemesiis-cve-2026-142748-critical-unauthenticated-remote-code-execution-in-microsoft-net-framework/) (2026-12-09) | Exploitation source IPs, Cobalt Strike C2 and loader hash, Cobalt Strike URIs, the machine-key command lines |
+| [Rapid7: NemesIIS technical analysis](https://www.rapid7.com/blog/post/etr-nemesiis-cve-2026-142748-critical-unauthenticated-remote-code-execution-in-microsoft-net-framework/) (2026-12-09, updated 2026-12-11) | Exploitation source IPs (20 after the 2026-12-11 update), Cobalt Strike C2 and loader hash, Cobalt Strike URIs, the machine-key command lines |
 | [Huntress: Exploitation of NemesIIS](https://www.huntress.com/blog/nemesiis-exploitation-iis-aspnet) (updated 2026-12-10) and its [IOC CSV on GitHub](https://github.com/huntresslabs/threat-intel/blob/main/2026/2026-12/20261210_IoC_NemesIIS.csv) | Miner, loader and web shell hosts and hashes; `_vti_<6hex>.aspx` web shells; `MicrosoftEdgeUpdateTask<4hex>` persistence; machine-key discovery commands; the in-memory `m15.dll` module; generated-source markers of the public PoC |
 | [Acronis TRU: NemesIIS campaign advisory (PDF)](https://staticfiles.acronis.com/downloads/f4ac6eeae76bb39628ca00a8a0aa0c42) and [blog](https://www.acronis.com/en/blog/posts/critical-nemesiis-vulnerability-in-iis-and-aspnet-what-you-need-to-know/) (2026-12-10) | Extra hashes and C2/payload hosts, the hidden `svc_iis*` administrator, Defender exclusions for `C:\ProgramData\netsvc`, the second-wave and password-stealer indicators |
 
@@ -78,7 +78,7 @@ pages below for newer ones, and see [CONTRIBUTING.md](../CONTRIBUTING.md) to add
 - **Could not be read by automated access:** Akamai and Qualys (both returned HTTP 403).
 - **Not read:** Searchlight, watchTowr, VulnCheck, Sophos, Blackpoint, Corelight, GreyNoise,
   and the Huntress Sigma and YARA gists. Where a vendor only cites them, the script does too.
-- **Left out on purpose:** the honeypot addresses in SRA, the scanner addresses in Recon, the
+- **Left out on purpose:** the user agents Rapid7 added on 2026-12-11 (`NemesIIS-PoC`, `Nemesiis-cve-2026-142748-weaponized`, `NemesIIS-Killworld-Go/1.0`, `NemesIIS-Key-Go/1.0`; names of public PoC tools that attackers can change), the honeypot addresses in SRA, the scanner addresses in Recon, the
   extra source addresses in ThreatDefence that no other vendor repeats, and the response
   headers and user agents of public PoCs (they are not in IIS logs and attackers change them).
 
